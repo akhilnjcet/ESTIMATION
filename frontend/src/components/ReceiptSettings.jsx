@@ -1,12 +1,13 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Save, ShieldAlert, Upload, Trash2, Search, UserCheck, User,
-  Eye, CheckCircle2, AlertCircle, Hash, FileText, Stamp, Sliders, Loader2
+  Eye, CheckCircle2, AlertCircle, Hash, FileText, Stamp, Sliders, Loader2,
+  RotateCcw, MessageSquareQuote
 } from 'lucide-react';
 import api from '../utils/api';
 import { useProgram } from '../context/ProgramContext';
 import ClassicReceipt from './ClassicReceipt';
-import { PAPER_SIZES } from '../utils/receiptHelpers';
+import { PAPER_SIZES, DEFAULT_FOOTER_MESSAGES } from '../utils/receiptHelpers';
 
 const compressImageToDataUrl = (file, maxW = 360, keepPng = false) => {
   return new Promise((resolve, reject) => {
@@ -256,7 +257,6 @@ const FIELD_TOGGLE_OPTIONS = [
   { key: 'registrationNumber', label: 'Registration / GST No.' },
   { key: 'transactionId', label: 'Transaction ID' },
   { key: 'memberId', label: 'Payer / Recipient Member ID' },
-  { key: 'category', label: 'Income / Expense Category' },
   { key: 'description', label: 'Purpose / Description' },
   { key: 'account', label: 'Account Name' },
   { key: 'paymentMethod', label: 'Payment Method' },
@@ -264,7 +264,7 @@ const FIELD_TOGGLE_OPTIONS = [
   { key: 'pendingBalance', label: 'Pending Balance (when due)' },
   { key: 'amountInWords', label: 'Amount in Words' },
   { key: 'receiverSignature', label: "Receiver's Signature (Voucher)" },
-  { key: 'footerMessage', label: 'Footer Message' }
+  { key: 'footerMessage', label: 'Show Footer Section' }
 ];
 
 const ReceiptSettings = () => {
@@ -277,6 +277,9 @@ const ReceiptSettings = () => {
   const [previewType, setPreviewType] = useState('Income');
   const [previewCancelled, setPreviewCancelled] = useState(false);
   const [toast, setToast] = useState(null);
+  const [autoSaveState, setAutoSaveState] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
+  const isHydratedRef = useRef(false);
+  const lastSavedQuickRef = useRef('');
 
   const [form, setForm] = useState({
     organisationName: '',
@@ -298,7 +301,13 @@ const ReceiptSettings = () => {
     defaultFitMode: 'fit',
     theme: 'cream',
     language: 'en',
-    footerMessage: 'This is an official receipt.',
+    footerMessage: DEFAULT_FOOTER_MESSAGES.income,
+    enableIncomeFooter: true,
+    incomeFooterMessage: DEFAULT_FOOTER_MESSAGES.income,
+    enableExpenseFooter: true,
+    expenseFooterMessage: DEFAULT_FOOTER_MESSAGES.expense,
+    useAcknowledgedExpenseFooter: false,
+    expenseAcknowledgedFooterMessage: DEFAULT_FOOTER_MESSAGES.expenseAcknowledged,
     president: { mode: 'manual', memberRef: null, name: '', memberId: '', designation: 'President', signatureUrl: '', showSignature: true },
     secretary: { mode: 'manual', memberRef: null, name: '', memberId: '', designation: 'Secretary', signatureUrl: '', showSignature: true },
     treasurer: { mode: 'manual', memberRef: null, name: '', memberId: '', designation: 'Treasurer', signatureUrl: '', showSignature: true },
@@ -316,6 +325,8 @@ const ReceiptSettings = () => {
       transactionId: true,
       memberId: true,
       category: true,
+      showIncomeCategory: true,
+      showExpenseCategory: true,
       description: true,
       account: true,
       paymentMethod: true,
@@ -342,14 +353,51 @@ const ReceiptSettings = () => {
           api.get('/staff').catch(() => ({ data: [] }))
         ]);
         const s = setRes.data?.settings || {};
+        const legacyCat = s.visibleFields?.category !== false;
+        const hydratedVisible = {
+          logo: true,
+          address: true,
+          contactNumber: true,
+          email: false,
+          registrationNumber: true,
+          transactionId: true,
+          memberId: true,
+          category: legacyCat,
+          description: true,
+          account: true,
+          paymentMethod: true,
+          paymentReference: true,
+          pendingBalance: true,
+          amountInWords: true,
+          footerMessage: true,
+          receiverSignature: true,
+          ...(s.visibleFields || {}),
+          showIncomeCategory: s.visibleFields?.showIncomeCategory !== undefined ? s.visibleFields.showIncomeCategory : legacyCat,
+          showExpenseCategory: s.visibleFields?.showExpenseCategory !== undefined ? s.visibleFields.showExpenseCategory : legacyCat
+        };
+        const hydratedFooterFields = {
+          enableIncomeFooter: s.enableIncomeFooter !== undefined ? s.enableIncomeFooter : true,
+          incomeFooterMessage: s.incomeFooterMessage !== undefined ? s.incomeFooterMessage : DEFAULT_FOOTER_MESSAGES.income,
+          enableExpenseFooter: s.enableExpenseFooter !== undefined ? s.enableExpenseFooter : true,
+          expenseFooterMessage: s.expenseFooterMessage !== undefined ? s.expenseFooterMessage : DEFAULT_FOOTER_MESSAGES.expense,
+          useAcknowledgedExpenseFooter: !!s.useAcknowledgedExpenseFooter,
+          expenseAcknowledgedFooterMessage: s.expenseAcknowledgedFooterMessage !== undefined ? s.expenseAcknowledgedFooterMessage : DEFAULT_FOOTER_MESSAGES.expenseAcknowledged
+        };
         setForm((prev) => ({
           ...prev,
           ...s,
+          ...hydratedFooterFields,
           president: { ...prev.president, ...(s.president || {}) },
           secretary: { ...prev.secretary, ...(s.secretary || {}) },
           treasurer: { ...prev.treasurer, ...(s.treasurer || {}) },
-          visibleFields: { ...prev.visibleFields, ...(s.visibleFields || {}) }
+          visibleFields: hydratedVisible
         }));
+        lastSavedQuickRef.current = JSON.stringify({
+          ...hydratedFooterFields,
+          showIncomeCategory: hydratedVisible.showIncomeCategory,
+          showExpenseCategory: hydratedVisible.showExpenseCategory
+        });
+        isHydratedRef.current = true;
         setSeqPreview(setRes.data?.sequencePreview || null);
         setCanEdit(!!setRes.data?.canEdit);
         setStaffList(Array.isArray(staffRes.data) ? staffRes.data : []);
@@ -386,18 +434,107 @@ const ReceiptSettings = () => {
     e.target.value = '';
   };
 
+  // Debounced auto-save for footer messages and optional category visibility toggles
+  useEffect(() => {
+    if (!isHydratedRef.current || !canEdit || !selectedProgram) return;
+    const quickPayload = {
+      enableIncomeFooter: form.enableIncomeFooter !== false,
+      incomeFooterMessage: form.incomeFooterMessage ?? '',
+      enableExpenseFooter: form.enableExpenseFooter !== false,
+      expenseFooterMessage: form.expenseFooterMessage ?? '',
+      useAcknowledgedExpenseFooter: !!form.useAcknowledgedExpenseFooter,
+      expenseAcknowledgedFooterMessage: form.expenseAcknowledgedFooterMessage ?? '',
+      showIncomeCategory: form.visibleFields?.showIncomeCategory !== false,
+      showExpenseCategory: form.visibleFields?.showExpenseCategory !== false
+    };
+    const serialized = JSON.stringify(quickPayload);
+    if (serialized === lastSavedQuickRef.current) return;
+
+    const timer = setTimeout(async () => {
+      setAutoSaveState('saving');
+      try {
+        await api.put('/receipts/settings', {
+          enableIncomeFooter: quickPayload.enableIncomeFooter,
+          incomeFooterMessage: quickPayload.incomeFooterMessage,
+          enableExpenseFooter: quickPayload.enableExpenseFooter,
+          expenseFooterMessage: quickPayload.expenseFooterMessage,
+          useAcknowledgedExpenseFooter: quickPayload.useAcknowledgedExpenseFooter,
+          expenseAcknowledgedFooterMessage: quickPayload.expenseAcknowledgedFooterMessage,
+          'visibleFields.showIncomeCategory': quickPayload.showIncomeCategory,
+          'visibleFields.showExpenseCategory': quickPayload.showExpenseCategory
+        });
+        lastSavedQuickRef.current = serialized;
+        setAutoSaveState('saved');
+        setTimeout(() => setAutoSaveState((prev) => (prev === 'saved' ? 'idle' : prev)), 2500);
+      } catch {
+        setAutoSaveState('error');
+      }
+    }, 850);
+
+    return () => clearTimeout(timer);
+  }, [
+    canEdit,
+    selectedProgram,
+    form.enableIncomeFooter,
+    form.incomeFooterMessage,
+    form.enableExpenseFooter,
+    form.expenseFooterMessage,
+    form.useAcknowledgedExpenseFooter,
+    form.expenseAcknowledgedFooterMessage,
+    form.visibleFields?.showIncomeCategory,
+    form.visibleFields?.showExpenseCategory
+  ]);
+
   const handleSave = async (e) => {
     e.preventDefault();
     if (!canEdit) return;
     setSaving(true);
     try {
       const { data } = await api.put('/receipts/settings', form);
+      lastSavedQuickRef.current = JSON.stringify({
+        enableIncomeFooter: form.enableIncomeFooter !== false,
+        incomeFooterMessage: form.incomeFooterMessage ?? '',
+        enableExpenseFooter: form.enableExpenseFooter !== false,
+        expenseFooterMessage: form.expenseFooterMessage ?? '',
+        useAcknowledgedExpenseFooter: !!form.useAcknowledgedExpenseFooter,
+        expenseAcknowledgedFooterMessage: form.expenseAcknowledgedFooterMessage ?? '',
+        showIncomeCategory: form.visibleFields?.showIncomeCategory !== false,
+        showExpenseCategory: form.visibleFields?.showExpenseCategory !== false
+      });
+      setAutoSaveState('saved');
       setSeqPreview(data.sequencePreview || seqPreview);
       showToast('Receipt & Signatory Settings saved successfully!');
     } catch (err) {
       showToast(err.response?.data?.message || 'Failed to save settings', 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleResetFooters = (target = 'all') => {
+    if (disabled) return;
+    if (target === 'income' || target === 'all') {
+      setForm((prev) => ({
+        ...prev,
+        enableIncomeFooter: true,
+        incomeFooterMessage: DEFAULT_FOOTER_MESSAGES.income
+      }));
+    }
+    if (target === 'expense' || target === 'all') {
+      setForm((prev) => ({
+        ...prev,
+        enableExpenseFooter: true,
+        expenseFooterMessage: DEFAULT_FOOTER_MESSAGES.expense
+      }));
+    }
+    if (target === 'acknowledged' || target === 'all') {
+      setForm((prev) => ({
+        ...prev,
+        expenseAcknowledgedFooterMessage: DEFAULT_FOOTER_MESSAGES.expenseAcknowledged
+      }));
+    }
+    if (target === 'all') {
+      showToast('Footer messages reset to default values.');
     }
   };
 
@@ -662,11 +799,160 @@ const ReceiptSettings = () => {
         </div>
       </div>
 
-      {/* 4. Theme, Language, Paper Size & Field Visibility */}
+      {/* 4. Separate Footer Messages & Greetings (Income vs Expense) */}
+      <div className="glass-panel" style={{ padding: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <MessageSquareQuote size={18} style={{ color: 'var(--primary)' }} />
+              Footer Message Settings (Income & Expense)
+            </h3>
+            <p style={{ margin: '0.25rem 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              Independent italic serif messages positioned below the Secretary, President & Treasurer signatures. Supports English & Malayalam. Changes preview live and auto-save.
+            </p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            {autoSaveState === 'saving' && (
+              <span className="badge badge-info" style={{ fontSize: '0.72rem' }}>
+                <Loader2 size={12} style={{ animation: 'spin 1s linear infinite' }} /> Auto-saving...
+              </span>
+            )}
+            {autoSaveState === 'saved' && (
+              <span className="badge badge-success" style={{ fontSize: '0.72rem' }}>
+                <CheckCircle2 size={12} /> Auto-saved
+              </span>
+            )}
+            {autoSaveState === 'error' && (
+              <span className="badge badge-danger" style={{ fontSize: '0.72rem' }}>
+                <AlertCircle size={12} /> Save failed — click Save
+              </span>
+            )}
+            {!disabled && (
+              <button
+                type="button"
+                className="btn-secondary-glass"
+                onClick={() => handleResetFooters('all')}
+                style={{ padding: '0.4rem 0.85rem', fontSize: '0.76rem' }}
+              >
+                <RotateCcw size={13} /> Reset All to Default
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '1rem' }}>
+          {/* Income Receipt Greeting */}
+          <div style={{ background: 'rgba(34,197,94,0.05)', border: '1px solid rgba(34,197,94,0.22)', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.88rem', fontWeight: '800', color: 'var(--success)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={form.enableIncomeFooter !== false}
+                  disabled={disabled}
+                  onChange={(e) => setForm({ ...form, enableIncomeFooter: e.target.checked })}
+                />
+                Enable Income Greeting
+              </label>
+              {!disabled && (
+                <button
+                  type="button"
+                  onClick={() => handleResetFooters('income')}
+                  style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.72rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontWeight: '600' }}
+                >
+                  <RotateCcw size={12} /> Reset
+                </button>
+              )}
+            </div>
+            <textarea
+              className="form-textarea"
+              rows="2"
+              disabled={disabled || form.enableIncomeFooter === false}
+              value={form.incomeFooterMessage}
+              onChange={(e) => setForm({ ...form, incomeFooterMessage: e.target.value })}
+              placeholder={DEFAULT_FOOTER_MESSAGES.income}
+              style={{ fontStyle: 'italic', fontSize: '0.85rem', opacity: form.enableIncomeFooter === false ? 0.5 : 1 }}
+            />
+            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+              Default: “{DEFAULT_FOOTER_MESSAGES.income}”
+            </span>
+          </div>
+
+          {/* Expense Payment Voucher Footer */}
+          <div style={{ background: 'rgba(239,68,68,0.05)', border: '1px solid rgba(239,68,68,0.22)', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.88rem', fontWeight: '800', color: 'var(--danger)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={form.enableExpenseFooter !== false}
+                  disabled={disabled}
+                  onChange={(e) => setForm({ ...form, enableExpenseFooter: e.target.checked })}
+                />
+                Enable Expense Footer
+              </label>
+              {!disabled && (
+                <button
+                  type="button"
+                  onClick={() => handleResetFooters('expense')}
+                  style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.72rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontWeight: '600' }}
+                >
+                  <RotateCcw size={12} /> Reset
+                </button>
+              )}
+            </div>
+            <textarea
+              className="form-textarea"
+              rows="2"
+              disabled={disabled || form.enableExpenseFooter === false}
+              value={form.expenseFooterMessage}
+              onChange={(e) => setForm({ ...form, expenseFooterMessage: e.target.value })}
+              placeholder={DEFAULT_FOOTER_MESSAGES.expense}
+              style={{ fontStyle: 'italic', fontSize: '0.85rem', opacity: form.enableExpenseFooter === false || form.useAcknowledgedExpenseFooter ? 0.55 : 1 }}
+            />
+            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+              Default: “{DEFAULT_FOOTER_MESSAGES.expense}”
+            </span>
+
+            {/* Acknowledged Payment Message Option */}
+            <div style={{ marginTop: '0.35rem', paddingTop: '0.65rem', borderTop: '1px dashed var(--glass-border)', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', fontWeight: '700', color: 'var(--text-primary)', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={!!form.useAcknowledgedExpenseFooter}
+                    disabled={disabled || form.enableExpenseFooter === false}
+                    onChange={(e) => setForm({ ...form, useAcknowledgedExpenseFooter: e.target.checked })}
+                  />
+                  Use Acknowledged Payment Message
+                </label>
+                {!disabled && (
+                  <button
+                    type="button"
+                    onClick={() => handleResetFooters('acknowledged')}
+                    style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.7rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.2rem', fontWeight: '600' }}
+                  >
+                    <RotateCcw size={11} /> Reset
+                  </button>
+                )}
+              </div>
+              <input
+                type="text"
+                className="form-input"
+                disabled={disabled || form.enableExpenseFooter === false}
+                value={form.expenseAcknowledgedFooterMessage}
+                onChange={(e) => setForm({ ...form, expenseAcknowledgedFooterMessage: e.target.value })}
+                placeholder={DEFAULT_FOOTER_MESSAGES.expenseAcknowledged}
+                style={{ fontStyle: 'italic', fontSize: '0.8rem', padding: '0.42rem 0.65rem', opacity: form.enableExpenseFooter === false ? 0.5 : 1 }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 5. Theme, Language, Paper Size & Optional Field Visibility */}
       <div className="glass-panel" style={{ padding: '1.5rem' }}>
         <h3 style={{ margin: '0 0 1rem', fontSize: '1.05rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <Sliders size={18} style={{ color: 'var(--primary)' }} />
-          Appearance, Paper Size & Visible Fields
+          Appearance, Paper Size & Optional Fields
         </h3>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
@@ -715,13 +1001,40 @@ const ReceiptSettings = () => {
           </div>
         )}
 
-        <div className="form-group" style={{ marginBottom: '1.15rem' }}>
-          <label className="form-label">Footer Message</label>
-          <input type="text" className="form-input" value={form.footerMessage} disabled={disabled} onChange={(e) => setForm({ ...form, footerMessage: e.target.value })} placeholder="This is an official receipt." />
+        {/* Prominent Optional Category Visibility Controls */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.85rem', marginBottom: '1.15rem', padding: '0.9rem', borderRadius: '12px', background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.22)' }}>
+          <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: '700' }}>
+            <span>Show Category on <strong>Income Receipts</strong></span>
+            <input
+              type="checkbox"
+              checked={form.visibleFields?.showIncomeCategory !== false}
+              disabled={disabled}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  visibleFields: { ...form.visibleFields, showIncomeCategory: e.target.checked }
+                })
+              }
+            />
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: '700' }}>
+            <span>Show Category on <strong>Expense Vouchers</strong></span>
+            <input
+              type="checkbox"
+              checked={form.visibleFields?.showExpenseCategory !== false}
+              disabled={disabled}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  visibleFields: { ...form.visibleFields, showExpenseCategory: e.target.checked }
+                })
+              }
+            />
+          </label>
         </div>
 
         <label className="form-label" style={{ marginBottom: '0.5rem' }}>Show / Hide Individual Receipt Fields</label>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '0.55rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '0.55rem' }}>
           {FIELD_TOGGLE_OPTIONS.map(({ key, label }) => (
             <label
               key={key}

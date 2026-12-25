@@ -27,6 +27,8 @@ const visibleFieldsSchema = new mongoose.Schema({
   transactionId: { type: Boolean, default: true },
   memberId: { type: Boolean, default: true },
   category: { type: Boolean, default: true },
+  showIncomeCategory: { type: Boolean, default: true },
+  showExpenseCategory: { type: Boolean, default: true },
   description: { type: Boolean, default: true },
   account: { type: Boolean, default: true },
   paymentMethod: { type: Boolean, default: true },
@@ -89,7 +91,23 @@ const receiptSettingsSchema = new mongoose.Schema({
   },
   footerMessage: {
     type: String,
-    default: 'This is an official computer-generated receipt.'
+    default: 'Thank you for your valuable contribution and continued support.'
+  },
+  // Separate Income & Expense Footer Settings
+  enableIncomeFooter: { type: Boolean, default: true },
+  incomeFooterMessage: {
+    type: String,
+    default: 'Thank you for your valuable contribution and continued support.'
+  },
+  enableExpenseFooter: { type: Boolean, default: true },
+  expenseFooterMessage: {
+    type: String,
+    default: 'Issued for official payment records.'
+  },
+  useAcknowledgedExpenseFooter: { type: Boolean, default: false },
+  expenseAcknowledgedFooterMessage: {
+    type: String,
+    default: 'Payment received and acknowledged with thanks.'
   },
 
   // Signatories

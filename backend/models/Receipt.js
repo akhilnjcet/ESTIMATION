@@ -79,7 +79,13 @@ const receiptSchema = new mongoose.Schema({
     showMemberId: { type: Boolean, default: true },
     theme: { type: String, default: 'cream' },
     language: { type: String, default: 'en' },
-    footerMessage: { type: String, default: '' }
+    footerMessage: { type: String, default: '' },
+    enableIncomeFooter: { type: Boolean, default: true },
+    incomeFooterMessage: { type: String, default: '' },
+    enableExpenseFooter: { type: Boolean, default: true },
+    expenseFooterMessage: { type: String, default: '' },
+    useAcknowledgedExpenseFooter: { type: Boolean, default: false },
+    expenseAcknowledgedFooterMessage: { type: String, default: '' }
   },
 
   revisionCount: { type: Number, default: 1 },

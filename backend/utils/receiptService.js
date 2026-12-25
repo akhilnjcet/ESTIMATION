@@ -46,7 +46,13 @@ const getOrCreateReceiptSettings = async (programId) => {
       email: program?.email || '',
       registrationNumber: program?.gstNumber || '',
       logo: program?.logo || '',
-      footerMessage: program?.footerText || 'This is an official receipt.'
+      footerMessage: program?.footerText || 'Thank you for your valuable contribution and continued support.',
+      enableIncomeFooter: true,
+      incomeFooterMessage: 'Thank you for your valuable contribution and continued support.',
+      enableExpenseFooter: true,
+      expenseFooterMessage: 'Issued for official payment records.',
+      useAcknowledgedExpenseFooter: false,
+      expenseAcknowledgedFooterMessage: 'Payment received and acknowledged with thanks.'
     });
     settings = await ReceiptSettings.findById(settings._id)
       .populate('president.memberRef', 'name memberId designation contactNumber')
@@ -128,7 +134,13 @@ const buildDisplaySnapshot = (settings) => ({
   showMemberId: settings?.showMemberId !== false,
   theme: settings?.theme || 'cream',
   language: settings?.language || 'en',
-  footerMessage: settings?.footerMessage ?? ''
+  footerMessage: settings?.footerMessage ?? '',
+  enableIncomeFooter: settings?.enableIncomeFooter !== false,
+  incomeFooterMessage: settings?.incomeFooterMessage ?? 'Thank you for your valuable contribution and continued support.',
+  enableExpenseFooter: settings?.enableExpenseFooter !== false,
+  expenseFooterMessage: settings?.expenseFooterMessage ?? 'Issued for official payment records.',
+  useAcknowledgedExpenseFooter: !!settings?.useAcknowledgedExpenseFooter,
+  expenseAcknowledgedFooterMessage: settings?.expenseAcknowledgedFooterMessage ?? 'Payment received and acknowledged with thanks.'
 });
 
 /**

@@ -289,27 +289,103 @@ export const getDisplayTransactionId = (transaction) => {
 };
 
 /**
- * Build merged visible fields config with safe defaults
+ * Default footer messages for Income Receipts and Expense Payment Vouchers
  */
-export const getVisibleFields = (settings) => ({
-  logo: true,
-  address: true,
-  contactNumber: true,
-  email: false,
-  registrationNumber: true,
-  transactionId: true,
-  memberId: true,
-  category: true,
-  description: true,
-  account: true,
-  paymentMethod: true,
-  paymentReference: true,
-  pendingBalance: true,
-  amountInWords: true,
-  footerMessage: true,
-  receiverSignature: true,
-  ...(settings?.visibleFields || {})
-});
+export const DEFAULT_FOOTER_MESSAGES = {
+  income: 'Thank you for your valuable contribution and continued support.',
+  expense: 'Issued for official payment records.',
+  expenseAcknowledged: 'Payment received and acknowledged with thanks.'
+};
+
+/**
+ * Build merged visible fields config with safe defaults
+ * Keeps backward compatibility with legacy `visibleFields.category`
+ */
+export const getVisibleFields = (settings) => {
+  const vf = settings?.visibleFields || {};
+  const legacyCategory = vf.category !== false;
+  return {
+    logo: true,
+    address: true,
+    contactNumber: true,
+    email: false,
+    registrationNumber: true,
+    transactionId: true,
+    memberId: true,
+    category: legacyCategory,
+    description: true,
+    account: true,
+    paymentMethod: true,
+    paymentReference: true,
+    pendingBalance: true,
+    amountInWords: true,
+    footerMessage: true,
+    receiverSignature: true,
+    ...vf,
+    showIncomeCategory: vf.showIncomeCategory !== undefined ? vf.showIncomeCategory : legacyCategory,
+    showExpenseCategory: vf.showExpenseCategory !== undefined ? vf.showExpenseCategory : legacyCategory
+  };
+};
+
+/**
+ * Resolve whether Category should be rendered for a given transaction type
+ */
+export const isCategoryVisible = (type, visibleFields) => {
+  if (!visibleFields) return true;
+  if (type === 'Expense') {
+    return visibleFields.showExpenseCategory !== undefined
+      ? !!visibleFields.showExpenseCategory
+      : visibleFields.category !== false;
+  }
+  return visibleFields.showIncomeCategory !== undefined
+    ? !!visibleFields.showIncomeCategory
+    : visibleFields.category !== false;
+};
+
+/**
+ * Resolve the footer message & enabled state separately for Income Receipts vs Expense Vouchers.
+ * Uses configured settings first so updates apply immediately to Preview, Print & PDF Download.
+ */
+export const resolveFooterConfig = (type, settings, receipt = null, useLiveSettings = false) => {
+  const isExpense = type === 'Expense';
+  const cfg = useLiveSettings ? (settings || {}) : (settings || receipt?.displayConfigSnapshot || {});
+  const snap = receipt?.displayConfigSnapshot || {};
+
+  if (isExpense) {
+    const enabled = cfg.enableExpenseFooter !== undefined
+      ? !!cfg.enableExpenseFooter
+      : (snap.enableExpenseFooter !== undefined ? !!snap.enableExpenseFooter : true);
+
+    const useAck = cfg.useAcknowledgedExpenseFooter !== undefined
+      ? !!cfg.useAcknowledgedExpenseFooter
+      : !!snap.useAcknowledgedExpenseFooter;
+
+    if (useAck) {
+      const ackMsg = cfg.expenseAcknowledgedFooterMessage !== undefined && cfg.expenseAcknowledgedFooterMessage !== ''
+        ? cfg.expenseAcknowledgedFooterMessage
+        : (snap.expenseAcknowledgedFooterMessage || DEFAULT_FOOTER_MESSAGES.expenseAcknowledged);
+      return { enabled, message: String(ackMsg || '').trim() };
+    }
+
+    const expMsg = cfg.expenseFooterMessage !== undefined
+      ? cfg.expenseFooterMessage
+      : (snap.expenseFooterMessage !== undefined ? snap.expenseFooterMessage : DEFAULT_FOOTER_MESSAGES.expense);
+    return { enabled, message: String(expMsg || '').trim() };
+  }
+
+  // Income Receipt greeting
+  const enabled = cfg.enableIncomeFooter !== undefined
+    ? !!cfg.enableIncomeFooter
+    : (snap.enableIncomeFooter !== undefined ? !!snap.enableIncomeFooter : true);
+
+  const incMsg = cfg.incomeFooterMessage !== undefined
+    ? cfg.incomeFooterMessage
+    : (snap.incomeFooterMessage !== undefined
+        ? snap.incomeFooterMessage
+        : (cfg.footerMessage || snap.footerMessage || DEFAULT_FOOTER_MESSAGES.income));
+
+  return { enabled, message: String(incMsg || '').trim() };
+};
 
 /**
  * Fire-and-forget audit log for receipt actions (skips for viewers)

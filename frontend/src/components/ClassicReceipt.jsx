@@ -8,7 +8,9 @@ import {
   getReceiptHeading,
   formatReceiptDate,
   getDisplayTransactionId,
-  getVisibleFields
+  getVisibleFields,
+  isCategoryVisible,
+  resolveFooterConfig
 } from '../utils/receiptHelpers';
 
 const CornerOrnament = ({ position, color = '#7B1E28' }) => {
@@ -129,6 +131,10 @@ const ClassicReceipt = forwardRef(({
   const effectiveLang = overrideOptions.language || displayCfg.language || 'en';
   const labels = RECEIPT_LABELS[effectiveLang] || RECEIPT_LABELS.en;
   const visible = { ...getVisibleFields(settings), ...(overrideOptions.visibleFields || {}) };
+  const showCategory = isCategoryVisible(tx.type || 'Income', visible);
+  const showDescription = !!visible.description;
+  const footerCfg = resolveFooterConfig(tx.type || 'Income', settings, receipt, useLiveSettings);
+  const showFooter = visible.footerMessage !== false && footerCfg.enabled && !!footerCfg.message;
 
   const party = getPartyInfo(tx);
   const paymentMethod = getPaymentMethodLabel(tx);
@@ -493,11 +499,11 @@ const ClassicReceipt = forwardRef(({
                 </div>
               )}
 
-              {/* Line 3: Category & Purpose / Description */}
-              {(visible.category || visible.description) && (
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap' }}>
-                  {visible.category && (
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', flex: '0 1 38%', minWidth: '170px' }}>
+              {/* Line 3: Category (separately toggleable for Income/Expense) & Purpose / Description */}
+              {(showCategory || showDescription) && (
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: showCategory && showDescription ? '10px' : '0', flexWrap: 'wrap' }}>
+                  {showCategory && (
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', flex: showDescription ? '0 1 38%' : '1 1 100%', minWidth: showDescription ? '170px' : '200px' }}>
                       <span style={{ color: mutedInk, whiteSpace: 'nowrap', fontStyle: 'italic' }}>
                         {labels.category}:
                       </span>
@@ -507,8 +513,8 @@ const ClassicReceipt = forwardRef(({
                     </div>
                   )}
 
-                  {visible.description && (
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', flex: '1 1 55%', minWidth: '210px' }}>
+                  {showDescription && (
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', flex: showCategory ? '1 1 55%' : '1 1 100%', minWidth: '210px' }}>
                       <span style={{ color: mutedInk, whiteSpace: 'nowrap', fontStyle: 'italic' }}>
                         {labels.towards}:
                       </span>
@@ -735,20 +741,24 @@ const ClassicReceipt = forwardRef(({
               })}
             </div>
 
-            {/* Subtle footer message */}
-            {visible.footerMessage && displayCfg.footerMessage && (
+            {/* Subtle centre-aligned italic serif footer message (supports Malayalam & English) */}
+            {showFooter && (
               <div
+                className="ml-font"
                 style={{
-                  marginTop: '10px',
-                  paddingTop: '5px',
+                  marginTop: '11px',
+                  paddingTop: '6px',
                   borderTop: `0.75px dotted ${mutedInk}`,
                   textAlign: 'center',
-                  fontSize: '9.5px',
+                  fontSize: '10.5px',
+                  lineHeight: 1.45,
                   color: mutedInk,
-                  fontStyle: 'italic'
+                  fontStyle: 'italic',
+                  letterSpacing: '0.015em',
+                  whiteSpace: 'pre-line'
                 }}
               >
-                {displayCfg.footerMessage}
+                {footerCfg.message}
               </div>
             )}
           </div>
