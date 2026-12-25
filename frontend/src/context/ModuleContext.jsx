@@ -149,7 +149,7 @@ export const ModuleProvider = ({ children }) => {
 
   /** Returns true if a given path is accessible for current user */
   const isPathEnabled = (pathname) => {
-    if (pathname === '/' || pathname === '/login' || pathname === '/public-estimations') return true;
+    if (pathname === '/' || pathname === '/login' || pathname === '/public-estimations' || pathname === '/public-statements') return true;
     const mod = ALL_MODULES.find((m) => m.path === pathname);
     if (!mod) return true;
 

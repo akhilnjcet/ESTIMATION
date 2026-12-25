@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import api from '../utils/api';
 import { useProgram } from '../context/ProgramContext';
-import { FileText, Printer, Wallet, X, BookOpen, Search, UserCheck, User, Filter, FileArchive, FileStack, CheckSquare } from 'lucide-react';
+import { FileText, Printer, Wallet, X, BookOpen, Search, UserCheck, User, Filter, FileArchive, FileStack, CheckSquare, QrCode } from 'lucide-react';
 import ReceiptActionModal from '../components/ReceiptActionModal';
 import BulkReceiptModal from '../components/BulkReceiptModal';
+import ShareStatementModal from '../components/ShareStatementModal';
 import TransactionReceiptActions from '../components/TransactionReceiptActions';
 import { getPaymentMethodLabel } from '../utils/receiptHelpers';
 
@@ -27,6 +28,7 @@ const Ledger = () => {
   const [selectedIds, setSelectedIds] = useState([]);
   const [receiptModal, setReceiptModal] = useState({ open: false, tx: null, mode: 'view' });
   const [bulkModal, setBulkModal] = useState({ open: false, action: null });
+  const [shareModalOpen, setShareModalOpen] = useState(false);
 
   useEffect(() => {
     fetchTransactions();
@@ -302,9 +304,14 @@ const Ledger = () => {
           <p className="page-subtitle">Unified transaction history and member statement reports</p>
         </div>
 
-        <button className="btn-gradient" onClick={handlePrint}>
-          <Printer size={18} /> Print Statement PDF
-        </button>
+        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <button className="btn-secondary-glass" onClick={() => setShareModalOpen(true)}>
+            <QrCode size={18} /> Share Statement
+          </button>
+          <button className="btn-gradient" onClick={handlePrint}>
+            <Printer size={18} /> Print Statement PDF
+          </button>
+        </div>
       </div>
 
       {/* Overview Cards */}
@@ -624,6 +631,24 @@ const Ledger = () => {
         transactionIds={selectedIds}
         initialAction={bulkModal.action}
         onClose={() => setBulkModal({ open: false, action: null })}
+      />
+
+      {/* Public Ledger Statement Sharing Modal (QR Code & Link) */}
+      <ShareStatementModal
+        isOpen={shareModalOpen}
+        selectedTransactionIds={selectedIds}
+        initialFilter={{
+          type: filter,
+          dateFrom,
+          dateTo,
+          party: memberFilter,
+          category: categoryFilter,
+          account: accountFilter
+        }}
+        accounts={accounts}
+        staffList={staffList}
+        categories={uniqueCategories}
+        onClose={() => setShareModalOpen(false)}
       />
     </div>
   );

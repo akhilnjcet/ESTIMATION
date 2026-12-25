@@ -29,6 +29,8 @@ import Staff from './pages/Staff';
 import ExcelSync from './pages/ExcelSync';
 import PublicEstimations from './pages/PublicEstimations';
 import PublicEstimationDashboard from './pages/PublicEstimationDashboard';
+import PublicStatements from './pages/PublicStatements';
+import PublicStatementDashboard from './pages/PublicStatementDashboard';
 import { ShieldAlert, Ban } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -231,8 +233,9 @@ function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<Login />} />
-              {/* Strictly Read-Only Public Estimation Sharing Route (NO login required!) */}
+              {/* Strictly Read-Only Public Sharing Routes (NO login required!) */}
               <Route path="/public/estimation/:token" element={<PublicEstimationDashboard />} />
+              <Route path="/public/statement/:token" element={<PublicStatementDashboard />} />
 
               <Route path="/"                element={<PrivateRoute><Dashboard /></PrivateRoute>} />
               <Route path="/customers"       element={<PrivateRoute><Customers /></PrivateRoute>} />
@@ -255,6 +258,7 @@ function App() {
               <Route path="/staff"           element={<PrivateRoute><Staff /></PrivateRoute>} />
               <Route path="/excel-sync"      element={<PrivateRoute><ExcelSync /></PrivateRoute>} />
               <Route path="/public-estimations" element={<PrivateRoute><PublicEstimations /></PrivateRoute>} />
+              <Route path="/public-statements" element={<PrivateRoute><PublicStatements /></PrivateRoute>} />
 
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
