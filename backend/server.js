@@ -50,6 +50,9 @@ app.use(async (req, res, next) => {
   }
 });
 
+// Strict Read-Only Public Estimation Sharing API (NO auth, rate-limited, noindex, allowlisted projection)
+app.use('/api/public', require('./routes/publicEstimationRoutes'));
+
 // Routes
 const { protect, restrictToView, verifyProgramAccess } = require('./middleware/authMiddleware');
 
@@ -102,6 +105,7 @@ app.get('/api/receipts/asset/:assetId', async (req, res) => {
 });
 
 app.use('/api/receipts', protect, restrictToView, verifyProgramAccess, require('./routes/receiptRoutes'));
+app.use('/api/estimations', protect, restrictToView, verifyProgramAccess, require('./routes/estimationRoutes'));
 // Microsoft OAuth Callback - MUST be public (no protect middleware)
 // Microsoft redirects here after login with ?code=... and there is NO JWT token
 app.get('/api/excel/callback', async (req, res) => {

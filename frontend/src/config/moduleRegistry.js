@@ -246,6 +246,19 @@ export const ALL_MODULES = [
     adminOnly: false,
     noViewer: true,
   },
+  {
+    id: 'public-estimations',
+    path: '/public-estimations',
+    label: 'Public Estimations',
+    description: 'Share live read-only budget & accounts via QR Code and link',
+    iconName: 'QrCode',
+    category: 'FINANCE & ACCOUNTS',
+    categoryKey: 'finance',
+    color: '#06B6D4',
+    defaultEnabled: true,
+    adminOnly: false,
+    noViewer: false,
+  },
 ];
 
 /** Returns the storage key for a given programId */

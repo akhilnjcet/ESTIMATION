@@ -328,6 +328,34 @@ body {
   -webkit-overflow-scrolling: touch;
 }
 
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+.estimation-item-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 150px 36px;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+@media screen and (max-width: 768px) {
+  .estimation-item-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media screen and (max-width: 480px) {
+  .estimation-item-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 .page-title svg {
   flex-shrink: 0;
   color: var(--primary);

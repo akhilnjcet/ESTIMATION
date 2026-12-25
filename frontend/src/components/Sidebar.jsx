@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Users, Package, FileText, Receipt, Truck, HardHat,
   ArrowUpRight, ArrowDownRight, BookOpen, Wallet, Settings as SettingsIcon,
-  LogOut, UserCheck, FileCode, StickyNote, ChevronLeft, Star, Shield, CalendarRange, BadgeCheck
+  LogOut, UserCheck, FileCode, StickyNote, ChevronLeft, Star, Shield, CalendarRange, BadgeCheck, QrCode
 } from 'lucide-react';
 import WorkspaceSwitcher from './WorkspaceSwitcher';
 import logo from '../assets/logo.png';
@@ -15,7 +15,7 @@ import { ALL_MODULES, MODULE_CATEGORIES } from '../config/moduleRegistry';
 const ICON_MAP = {
   LayoutDashboard, Users, Package, FileText, Receipt, Truck, HardHat,
   ArrowUpRight, ArrowDownRight, BookOpen, Wallet, Settings: SettingsIcon,
-  UserCheck, FileCode, StickyNote, Shield, CalendarRange, BadgeCheck
+  UserCheck, FileCode, StickyNote, Shield, CalendarRange, BadgeCheck, QrCode
 };
 const getIcon = (name) => ICON_MAP[name] || FileText;
 
@@ -50,13 +50,16 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
   // ── Compute the authoritative module list ─────────────────────
   // Use program's enabledModules from DB if available (most up-to-date),
   // otherwise fall back to context state.
-  const authoritativeEnabled = (
+  const baseAuthoritative = (
     selectedProgram &&
     Array.isArray(selectedProgram.enabledModules) &&
     selectedProgram.enabledModules.length > 0
   )
     ? selectedProgram.enabledModules
     : enabledModules;
+  const authoritativeEnabled = baseAuthoritative.includes('public-estimations')
+    ? baseAuthoritative
+    : [...baseAuthoritative, 'public-estimations'];
 
   // ── Build dynamic nav groups ───────────────────────────────────
   // Sort all modules by menuOrder

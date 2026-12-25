@@ -152,6 +152,15 @@ const Dashboard = () => {
           <motion.button 
             whileHover={{ scale: 1.03 }}
             whileTap={{ scale: 0.97 }}
+            onClick={() => navigate('/public-estimations')}
+            className="btn-secondary-glass"
+            style={{ padding: '0.55rem 1.1rem', fontSize: '0.825rem' }}
+          >
+            <Receipt size={15} /> Share Estimation
+          </motion.button>
+          <motion.button 
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.97 }}
             onClick={() => navigate('/customers')}
             className="btn-secondary-glass"
             style={{ padding: '0.55rem 1.1rem', fontSize: '0.825rem' }}

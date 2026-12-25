@@ -33,7 +33,7 @@ router.post('/', protect, async (req, res) => {
     const defaultModules = [
       'dashboard', 'customers', 'products', 'quotations', 'invoices',
       'labour-bills', 'transport-bills', 'income', 'expense', 'accounts',
-      'ledger', 'settings', 'notes', 'bill-upload'
+      'ledger', 'settings', 'notes', 'bill-upload', 'public-estimations'
     ];
 
     const program = new Program({
