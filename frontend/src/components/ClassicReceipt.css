@@ -1,0 +1,50 @@
+.classic-receipt-root,
+.classic-receipt-root * {
+  font-family: 'Noto Serif', 'EB Garamond', 'Libre Baskerville', 'Noto Serif Malayalam', Georgia, 'Times New Roman', serif !important;
+  box-sizing: border-box;
+}
+
+.classic-receipt-root .ml-font {
+  font-family: 'Noto Serif Malayalam', 'Noto Serif', Georgia, serif !important;
+}
+
+.classic-receipt-root .heading-font {
+  font-family: 'Libre Baskerville', 'Noto Serif', 'Noto Serif Malayalam', Georgia, serif !important;
+}
+
+.classic-receipt-dotted-line {
+  border-bottom: 1.15px dotted #334e74;
+  min-height: 20px;
+  line-height: 1.45;
+  padding: 0 4px 1px 4px;
+  display: inline-block;
+  flex: 1;
+  color: #0F2547;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.classic-receipt-sig-img {
+  max-height: 44px;
+  max-width: 130px;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto 2px auto;
+  mix-blend-mode: multiply;
+}
+
+.classic-receipt-seal-img {
+  max-height: 76px;
+  max-width: 76px;
+  object-fit: contain;
+  opacity: 0.72;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+@media screen and (max-width: 640px) {
+  .classic-receipt-scroll-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}

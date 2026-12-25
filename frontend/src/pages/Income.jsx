@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import api from '../utils/api';
-import { ArrowUpRight, Plus, Search, Edit2, Trash2, X, Wallet, UserCheck, User, Printer } from 'lucide-react';
+import { ArrowUpRight, Plus, Search, Edit2, Trash2, X, Wallet, UserCheck, User, Printer, Filter, FileArchive, FileStack, CheckSquare } from 'lucide-react';
 import { useProgram } from '../context/ProgramContext';
+import ReceiptActionModal from '../components/ReceiptActionModal';
+import BulkReceiptModal from '../components/BulkReceiptModal';
+import TransactionReceiptActions from '../components/TransactionReceiptActions';
+import { getPaymentMethodLabel } from '../utils/receiptHelpers';
 
 const Income = () => {
   const [incomes, setIncomes] = useState([]);
@@ -11,6 +15,15 @@ const Income = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [memberFilter, setMemberFilter] = useState('ALL');
   const [previewData, setPreviewData] = useState(null);
+  const [showFilters, setShowFilters] = useState(false);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [accountFilter, setAccountFilter] = useState('ALL');
+  const [methodFilter, setMethodFilter] = useState('ALL');
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [receiptModal, setReceiptModal] = useState({ open: false, tx: null, mode: 'view' });
+  const [bulkModal, setBulkModal] = useState({ open: false, action: null });
   const { selectedProgram } = useProgram();
 
   const [formData, setFormData] = useState({ 
@@ -22,7 +35,11 @@ const Income = () => {
     date: new Date().toISOString().split('T')[0],
     partyType: 'Member', // 'Member' or 'Others'
     partyMember: '',
-    partyName: ''
+    partyName: '',
+    paymentMethod: '',
+    paymentReference: '',
+    pendingAmount: '',
+    status: 'Cleared'
   });
 
   const [editingIncome, setEditingIncome] = useState(null);
@@ -106,7 +123,11 @@ const Income = () => {
       date: new Date().toISOString().split('T')[0],
       partyType: 'Member',
       partyMember: defaultStaff ? defaultStaff._id : '',
-      partyName: defaultStaff ? `${defaultStaff.name} (${defaultStaff.memberId})` : ''
+      partyName: defaultStaff ? `${defaultStaff.name} (${defaultStaff.memberId})` : '',
+      paymentMethod: '',
+      paymentReference: '',
+      pendingAmount: '',
+      status: 'Cleared'
     });
     setShowForm(false);
     setEditingIncome(null);
@@ -126,7 +147,11 @@ const Income = () => {
       date: inc.date ? new Date(inc.date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
       partyType: pType,
       partyMember: memberIdVal,
-      partyName: inc.partyName || (inc.partyMember ? `${inc.partyMember.name} (${inc.partyMember.memberId})` : '')
+      partyName: inc.partyName || (inc.partyMember ? `${inc.partyMember.name} (${inc.partyMember.memberId})` : ''),
+      paymentMethod: inc.paymentMethod || '',
+      paymentReference: inc.paymentReference || '',
+      pendingAmount: inc.pendingAmount || '',
+      status: inc.status || 'Cleared'
     });
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -141,27 +166,80 @@ const Income = () => {
     }
   };
 
+  const uniqueCategories = [...new Set(incomes.map(i => i.category).filter(Boolean))];
+  const uniqueMethods = [...new Set(incomes.map(i => getPaymentMethodLabel(i)).filter(Boolean))];
+
   const filteredIncomes = incomes.filter(inc => {
+    const q = searchTerm.toLowerCase();
     const matchesSearch = 
-      inc.category?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      inc.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      inc.account?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      inc.partyName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      inc.partyMember?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      inc.partyMember?.memberId?.toLowerCase().includes(searchTerm.toLowerCase());
+      !q ||
+      inc.category?.toLowerCase().includes(q) ||
+      inc.description?.toLowerCase().includes(q) ||
+      inc.account?.name?.toLowerCase().includes(q) ||
+      inc.partyName?.toLowerCase().includes(q) ||
+      inc.receiptNumber?.toLowerCase().includes(q) ||
+      inc.transactionId?.toLowerCase().includes(q) ||
+      inc.paymentReference?.toLowerCase().includes(q) ||
+      inc.partyMember?.name?.toLowerCase().includes(q) ||
+      inc.partyMember?.memberId?.toLowerCase().includes(q);
 
     if (!matchesSearch) return false;
 
-    if (memberFilter === 'ALL') return true;
-    if (memberFilter === 'MEMBERS_ONLY') return inc.partyType === 'Member' || inc.partyMember;
-    if (memberFilter === 'OTHERS_ONLY') return inc.partyType === 'Others' && !inc.partyMember;
-    return (inc.partyMember?._id || inc.partyMember) === memberFilter;
+    if (memberFilter === 'MEMBERS_ONLY' && !(inc.partyType === 'Member' || inc.partyMember)) return false;
+    if (memberFilter === 'OTHERS_ONLY' && !(inc.partyType === 'Others' && !inc.partyMember)) return false;
+    if (memberFilter !== 'ALL' && memberFilter !== 'MEMBERS_ONLY' && memberFilter !== 'OTHERS_ONLY') {
+      if ((inc.partyMember?._id || inc.partyMember) !== memberFilter) return false;
+    }
+
+    if (categoryFilter !== 'ALL' && inc.category !== categoryFilter) return false;
+    if (accountFilter !== 'ALL' && (inc.account?._id || inc.account) !== accountFilter) return false;
+    if (methodFilter !== 'ALL' && getPaymentMethodLabel(inc) !== methodFilter) return false;
+
+    if (dateFrom) {
+      const txD = new Date(inc.date);
+      if (txD < new Date(dateFrom)) return false;
+    }
+    if (dateTo) {
+      const txD = new Date(inc.date);
+      const endD = new Date(dateTo);
+      endD.setHours(23, 59, 59, 999);
+      if (txD > endD) return false;
+    }
+
+    return true;
   });
 
-  const totalIncomeSum = filteredIncomes.reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
+  const handleReceiptAction = (tx, mode = 'view') => {
+    setReceiptModal({ open: true, tx, mode });
+  };
+
+  const handleReceiptIssued = (txId, receiptNumber) => {
+    setIncomes(prev => prev.map(i => i._id === txId ? { ...i, receiptNumber } : i));
+  };
+
+  const toggleSelectOne = (id) => {
+    setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  };
+
+  const toggleSelectAllFiltered = () => {
+    const filteredIds = filteredIncomes.map(i => i._id);
+    const allSelected = filteredIds.length > 0 && filteredIds.every(id => selectedIds.includes(id));
+    if (allSelected) {
+      setSelectedIds(prev => prev.filter(id => !filteredIds.includes(id)));
+    } else {
+      setSelectedIds(Array.from(new Set([...selectedIds, ...filteredIds])));
+    }
+  };
+
+  const allFilteredSelected = filteredIncomes.length > 0 && filteredIncomes.every(i => selectedIds.includes(i._id));
+
+  const totalIncomeSum = filteredIncomes
+    .filter(curr => curr.status !== 'Cancelled')
+    .reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
   
   // Calculate member-wise summary breakdown
   const memberWiseIncome = incomes.reduce((acc, inc) => {
+    if (inc.status === 'Cancelled') return acc;
     if (inc.partyType === 'Member' || inc.partyMember) {
       const name = inc.partyMember?.name 
         ? `${inc.partyMember.name} (${inc.partyMember.memberId})` 
@@ -231,6 +309,14 @@ const Income = () => {
               ))}
             </optgroup>}
           </select>
+
+          <button
+            className="btn-secondary-glass"
+            onClick={() => setShowFilters(v => !v)}
+            style={{ padding: '0.5rem 0.85rem', fontSize: '0.85rem', borderColor: showFilters ? 'var(--primary)' : undefined }}
+          >
+            <Filter size={15} /> Filters
+          </button>
 
           <button 
             className="btn-secondary-glass" 
@@ -403,6 +489,39 @@ const Income = () => {
                 )}
               </div>
 
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1.1rem', marginBottom: '1.25rem' }}>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Payment Method (Optional)</label>
+                  <select className="form-select" value={formData.paymentMethod} onChange={e => setFormData({ ...formData, paymentMethod: e.target.value })}>
+                    <option value="">Auto (from Account Type)</option>
+                    <option value="Cash">Cash</option>
+                    <option value="UPI">UPI</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="Cheque">Cheque</option>
+                    <option value="Card">Card</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Payment Ref. No. (UTR/Cheque)</label>
+                  <input type="text" className="form-input" value={formData.paymentReference} onChange={e => setFormData({ ...formData, paymentReference: e.target.value })} placeholder="Optional reference number" />
+                </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Pending Balance (₹, Optional)</label>
+                  <input type="number" min="0" step="0.01" className="form-input" value={formData.pendingAmount} onChange={e => setFormData({ ...formData, pendingAmount: e.target.value })} placeholder="0.00" />
+                </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Status</label>
+                  <select className="form-select" value={formData.status} onChange={e => setFormData({ ...formData, status: e.target.value })}>
+                    <option value="Cleared">Cleared</option>
+                    <option value="Pending">Pending</option>
+                    <option value="Due">Due</option>
+                    <option value="Approved">Approved</option>
+                    <option value="Cancelled">Cancelled</option>
+                  </select>
+                </div>
+              </div>
+
               <div className="form-group" style={{ marginBottom: '1.5rem' }}>
                 <label className="form-label">Description / Remarks</label>
                 <input type="text" className="form-input" value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})} placeholder="Remarks or payment notes..." />
@@ -416,16 +535,98 @@ const Income = () => {
         </div>
       )}
 
+      {/* Collapsible Advanced Filter Bar */}
+      {showFilters && (
+        <div className="glass-panel" style={{ padding: '1rem 1.25rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.85rem', alignItems: 'end' }}>
+          <div>
+            <label className="form-label" style={{ fontSize: '0.72rem' }}>From Date</label>
+            <input type="date" className="form-input" value={dateFrom} onChange={e => setDateFrom(e.target.value)} style={{ padding: '0.45rem 0.65rem', fontSize: '0.82rem' }} />
+          </div>
+          <div>
+            <label className="form-label" style={{ fontSize: '0.72rem' }}>To Date</label>
+            <input type="date" className="form-input" value={dateTo} onChange={e => setDateTo(e.target.value)} style={{ padding: '0.45rem 0.65rem', fontSize: '0.82rem' }} />
+          </div>
+          <div>
+            <label className="form-label" style={{ fontSize: '0.72rem' }}>Category</label>
+            <select className="form-select" value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)} style={{ padding: '0.45rem 0.65rem', fontSize: '0.82rem' }}>
+              <option value="ALL">All Categories</option>
+              {uniqueCategories.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="form-label" style={{ fontSize: '0.72rem' }}>Account</label>
+            <select className="form-select" value={accountFilter} onChange={e => setAccountFilter(e.target.value)} style={{ padding: '0.45rem 0.65rem', fontSize: '0.82rem' }}>
+              <option value="ALL">All Accounts</option>
+              {accounts.map(a => <option key={a._id} value={a._id}>{a.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="form-label" style={{ fontSize: '0.72rem' }}>Payment Method</label>
+            <select className="form-select" value={methodFilter} onChange={e => setMethodFilter(e.target.value)} style={{ padding: '0.45rem 0.65rem', fontSize: '0.82rem' }}>
+              <option value="ALL">All Methods</option>
+              {uniqueMethods.map(m => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </div>
+          <button
+            type="button"
+            className="btn-secondary-glass"
+            onClick={() => { setDateFrom(''); setDateTo(''); setCategoryFilter('ALL'); setAccountFilter('ALL'); setMethodFilter('ALL'); setMemberFilter('ALL'); setSearchTerm(''); }}
+            style={{ padding: '0.45rem 0.85rem', fontSize: '0.8rem' }}
+          >
+            Reset Filters
+          </button>
+        </div>
+      )}
+
+      {/* Bulk Selection Toolbar */}
+      {selectedIds.length > 0 && (
+        <div
+          className="glass-panel"
+          style={{
+            padding: '0.8rem 1.25rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '0.75rem',
+            borderLeft: '4px solid var(--primary)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.86rem', fontWeight: '800' }}>
+            <CheckSquare size={17} style={{ color: 'var(--primary)' }} />
+            {selectedIds.length} receipt(s) selected
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button className="btn-gradient" onClick={() => setBulkModal({ open: true, action: null })} style={{ padding: '0.42rem 0.85rem', fontSize: '0.78rem' }}>
+              <FileArchive size={14} /> Bulk ZIP (Separate PDFs)
+            </button>
+            <button className="btn-secondary-glass" onClick={() => setBulkModal({ open: true, action: 'pdf' })} style={{ padding: '0.42rem 0.85rem', fontSize: '0.78rem' }}>
+              <FileStack size={14} /> Single PDF
+            </button>
+            <button className="btn-secondary-glass" onClick={() => setBulkModal({ open: true, action: 'print' })} style={{ padding: '0.42rem 0.85rem', fontSize: '0.78rem' }}>
+              <Printer size={14} /> Print Selected
+            </button>
+            <button className="btn-secondary-glass" onClick={() => setSelectedIds([])} style={{ padding: '0.42rem 0.75rem', fontSize: '0.78rem' }}>
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Income Table */}
       <div className="table-container">
         <table className="table-glass">
           <thead>
             <tr>
-              <th>Date</th>
+              <th style={{ width: '36px', textAlign: 'center' }}>
+                <input type="checkbox" checked={allFilteredSelected} onChange={toggleSelectAllFiltered} title="Select all filtered" />
+              </th>
+              <th>Date / Receipt No.</th>
               <th>Income From (Party)</th>
               <th>Category & Description</th>
               <th>Destination Account</th>
               <th>Amount</th>
+              <th style={{ textAlign: 'center' }}>Receipt</th>
               <th style={{ textAlign: 'right' }}>Action</th>
             </tr>
           </thead>
@@ -436,11 +637,18 @@ const Income = () => {
               const displayPartyName = memberObj 
                 ? `${memberObj.name} (${memberObj.memberId})` 
                 : (inc.partyName || 'N/A');
+              const isCancelled = inc.status === 'Cancelled';
 
               return (
-                <tr key={inc._id}>
+                <tr key={inc._id} style={{ opacity: isCancelled ? 0.65 : 1, cursor: 'pointer' }} onClick={() => handleReceiptAction(inc, 'details')}>
+                  <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" checked={selectedIds.includes(inc._id)} onChange={() => toggleSelectOne(inc._id)} />
+                  </td>
                   <td style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                    {new Date(inc.date).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                    <div>{new Date(inc.date).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })}</div>
+                    {inc.receiptNumber && (
+                      <div style={{ fontSize: '0.7rem', color: '#F87171', fontWeight: '700', marginTop: '2px' }}>{inc.receiptNumber}</div>
+                    )}
                   </td>
                   <td>
                     {isMember ? (
@@ -456,8 +664,11 @@ const Income = () => {
                     )}
                   </td>
                   <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                       <span className="badge badge-success" style={{ whiteSpace: 'nowrap' }}>{inc.category}</span>
+                      {isCancelled && <span className="badge badge-danger" style={{ fontSize: '0.62rem' }}>CANCELLED</span>}
+                      {inc.status === 'Pending' && <span className="badge badge-warning" style={{ fontSize: '0.62rem' }}>PENDING</span>}
+                      {inc.status === 'Due' && <span className="badge badge-danger" style={{ fontSize: '0.62rem' }}>DUE</span>}
                       {inc.editCount > 3 && <span className="badge badge-danger" style={{ fontSize: '0.65rem' }}>EDITED</span>}
                     </div>
                     {inc.description && <div style={{ fontSize: '0.775rem', color: 'var(--text-muted)', marginTop: '2px' }}>{inc.description}</div>}
@@ -467,12 +678,19 @@ const Income = () => {
                       <Wallet size={14} style={{ color: 'var(--primary)' }} />
                       <span>{inc.account?.name || 'Account'}</span>
                     </div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{getPaymentMethodLabel(inc)}</div>
                   </td>
-                  <td style={{ color: 'var(--success)', fontWeight: '900', fontSize: '0.95rem', whiteSpace: 'nowrap' }}>
-                    + &#8377; {Number(inc.amount).toLocaleString()}
+                  <td style={{ color: isCancelled ? 'var(--text-muted)' : 'var(--success)', fontWeight: '900', fontSize: '0.95rem', whiteSpace: 'nowrap', textDecoration: isCancelled ? 'line-through' : 'none' }}>
+                    + &#8377; {Number(inc.amount).toLocaleString('en-IN')}
+                    {Number(inc.pendingAmount) > 0 && (
+                      <div style={{ fontSize: '0.68rem', color: 'var(--warning)', fontWeight: '700' }}>Pending: ₹{Number(inc.pendingAmount).toLocaleString('en-IN')}</div>
+                    )}
                   </td>
-                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                  <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+                    <TransactionReceiptActions transaction={inc} onAction={handleReceiptAction} compact />
+                  </td>
+                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.4rem' }}>
                       <button className="btn-icon" onClick={() => handleEdit(inc)} title="Edit Record"><Edit2 size={16} /></button>
                       <button className="btn-icon" onClick={() => handleDelete(inc._id)} title="Delete Record" style={{ color: 'var(--danger)' }}><Trash2 size={16} /></button>
                     </div>
@@ -482,7 +700,7 @@ const Income = () => {
             })}
             {filteredIncomes.length === 0 && (
               <tr>
-                <td colSpan="6" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
+                <td colSpan="8" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
                   No income entries found matching criteria.
                 </td>
               </tr>
@@ -567,6 +785,22 @@ const Income = () => {
           </div>
         </div>
       )}
+      {/* Individual Receipt Modal */}
+      <ReceiptActionModal
+        isOpen={receiptModal.open}
+        transaction={receiptModal.tx}
+        initialMode={receiptModal.mode}
+        onClose={() => setReceiptModal({ open: false, tx: null, mode: 'view' })}
+        onReceiptIssued={handleReceiptIssued}
+      />
+
+      {/* Bulk Receipt Download / Print Modal */}
+      <BulkReceiptModal
+        isOpen={bulkModal.open}
+        transactionIds={selectedIds}
+        initialAction={bulkModal.action}
+        onClose={() => setBulkModal({ open: false, action: null })}
+      />
     </div>
   );
 };

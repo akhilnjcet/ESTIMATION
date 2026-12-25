@@ -62,6 +62,7 @@ app.use('/api/dashboard', require('./routes/dashboardRoutes'));
 app.use('/api/customers', protect, restrictToView, verifyProgramAccess, require('./routes/customerRoutes'));
 app.use('/api/accounts', protect, restrictToView, verifyProgramAccess, require('./routes/accountRoutes'));
 app.use('/api/transactions', protect, restrictToView, verifyProgramAccess, require('./routes/transactionRoutes'));
+app.use('/api/receipts', protect, restrictToView, verifyProgramAccess, require('./routes/receiptRoutes'));
 app.use('/api/products', protect, restrictToView, verifyProgramAccess, require('./routes/productRoutes'));
 app.use('/api/quotations', protect, restrictToView, verifyProgramAccess, require('./routes/quotationRoutes'));
 app.use('/api/invoices', protect, restrictToView, verifyProgramAccess, require('./routes/invoiceRoutes'));

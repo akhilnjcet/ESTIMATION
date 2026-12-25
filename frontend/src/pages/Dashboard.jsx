@@ -11,6 +11,8 @@ import { useNavigate } from 'react-router-dom';
 import { TrendAreaChart, AssetDonutChart } from '../components/ChartComponents';
 import AnimatedCounter from '../components/AnimatedCounter';
 import DashboardCalendar from '../components/DashboardCalendar';
+import ReceiptActionModal from '../components/ReceiptActionModal';
+import TransactionReceiptActions from '../components/TransactionReceiptActions';
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -31,6 +33,7 @@ const Dashboard = () => {
   const [dashboardData, setDashboardData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeDocTab, setActiveDocTab] = useState('All');
+  const [receiptModal, setReceiptModal] = useState({ open: false, tx: null, mode: 'view' });
   const { selectedProgram } = useProgram();
   const navigate = useNavigate();
 
@@ -447,17 +450,25 @@ const Dashboard = () => {
                     </div>
                   </div>
 
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ 
-                      fontWeight: '800', 
-                      fontSize: '0.85rem', 
-                      color: isIncome ? 'var(--success)' : 'var(--danger)' 
-                    }}>
-                      {isIncome ? '+' : '-'} &#8377;{(tx.amount || 0).toLocaleString()}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ 
+                        fontWeight: '800', 
+                        fontSize: '0.85rem', 
+                        color: tx.status === 'Cancelled' ? 'var(--text-muted)' : (isIncome ? 'var(--success)' : 'var(--danger)'),
+                        textDecoration: tx.status === 'Cancelled' ? 'line-through' : 'none'
+                      }}>
+                        {isIncome ? '+' : '-'} &#8377;{(tx.amount || 0).toLocaleString('en-IN')}
+                      </div>
+                      <span style={{ fontSize: '0.6rem', color: tx.status === 'Cancelled' ? 'var(--danger)' : 'var(--text-muted)', textTransform: 'uppercase', fontWeight: '700' }}>
+                        {tx.status === 'Cancelled' ? 'CANCELLED' : tx.type}
+                      </span>
                     </div>
-                    <span style={{ fontSize: '0.6rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: '700' }}>
-                      {tx.type}
-                    </span>
+                    <TransactionReceiptActions
+                      transaction={tx}
+                      onAction={(t, mode) => setReceiptModal({ open: true, tx: t, mode })}
+                      compact
+                    />
                   </div>
                 </div>
               );
@@ -547,6 +558,13 @@ const Dashboard = () => {
           )}
         </div>
       </div>
+
+      <ReceiptActionModal
+        isOpen={receiptModal.open}
+        transaction={receiptModal.tx}
+        initialMode={receiptModal.mode}
+        onClose={() => setReceiptModal({ open: false, tx: null, mode: 'view' })}
+      />
     </motion.div>
   );
 };

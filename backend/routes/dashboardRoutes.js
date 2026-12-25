@@ -68,8 +68,9 @@ router.get('/combined', protect, async (req, res) => {
     let globalBankOpening = 0;
     let globalUpiOpening = 0;
 
-    // 1. Calculate Income & Expense from program's transactions
+    // 1. Calculate Income & Expense from program's transactions (excluding Cancelled)
     allTransactions.forEach(t => {
+      if (t.status === 'Cancelled') return;
       const amt = Number(t.amount) || 0;
       if (t.type === 'Income') globalIncome += amt;
       if (t.type === 'Expense') globalExpense += amt;

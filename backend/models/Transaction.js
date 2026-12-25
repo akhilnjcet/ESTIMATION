@@ -58,8 +58,23 @@ const transactionSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['Cleared', 'Pending', 'Due', 'Approved'],
+    enum: ['Cleared', 'Pending', 'Due', 'Approved', 'Cancelled'],
     default: 'Cleared'
+  },
+  receiptNumber: {
+    type: String
+  },
+  paymentMethod: {
+    type: String,
+    default: ''
+  },
+  paymentReference: {
+    type: String,
+    default: ''
+  },
+  pendingAmount: {
+    type: Number,
+    default: 0
   },
   editCount: {
     type: Number,
@@ -83,6 +98,7 @@ const transactionSchema = new mongoose.Schema({
 });
 
 transactionSchema.index({ programId: 1 });
+transactionSchema.index({ programId: 1, receiptNumber: 1 });
 transactionSchema.index({ date: -1 });
 
 module.exports = mongoose.model('Transaction', transactionSchema);

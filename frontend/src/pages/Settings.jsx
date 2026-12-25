@@ -3,10 +3,11 @@ import api from '../utils/api';
 import { useProgram } from '../context/ProgramContext';
 import {
   Building2, Plus, Edit2, Trash2, Phone, Mail, MapPin, Hash,
-  Palette, Settings as SettingsIcon, X, Layers
+  Palette, Settings as SettingsIcon, X, Layers, Receipt
 } from 'lucide-react';
 import ModuleCustomization from './ModuleCustomization';
 import RentalSettings from '../components/RentalSettings';
+import ReceiptSettings from '../components/ReceiptSettings';
 
 const Settings = () => {
   const { programs, setPrograms } = useProgram();
@@ -147,6 +148,7 @@ const Settings = () => {
       <div
         style={{
           display: 'inline-flex',
+          flexWrap: 'wrap',
           background: 'var(--bg-card)',
           border: '1px solid var(--glass-border)',
           borderRadius: '14px',
@@ -157,6 +159,7 @@ const Settings = () => {
       >
         {[
           { key: 'programs', label: 'Program Units', icon: Building2 },
+          { key: 'receipts', label: 'Receipt & Signatory Settings', icon: Receipt },
           { key: 'modules',  label: 'Module Customization', icon: Layers },
           { key: 'rentals',  label: 'Rental Settings', icon: SettingsIcon },
         ].map(({ key, label, icon: Icon }) => (
@@ -288,6 +291,9 @@ const Settings = () => {
           </div>
         </>
       )}
+
+      {/* ── Tab: Receipt & Signatory Settings ── */}
+      {activeTab === 'receipts' && <ReceiptSettings />}
 
       {/* ── Tab: Module Customization ── */}
       {activeTab === 'modules' && <ModuleCustomization />}

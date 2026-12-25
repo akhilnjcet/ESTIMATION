@@ -1,0 +1,816 @@
+import { useState, useEffect, useMemo } from 'react';
+import {
+  Save, ShieldAlert, Upload, Trash2, Search, UserCheck, User,
+  Eye, CheckCircle2, AlertCircle, Hash, FileText, Stamp, Sliders, Loader2
+} from 'lucide-react';
+import api from '../utils/api';
+import { useProgram } from '../context/ProgramContext';
+import ClassicReceipt from './ClassicReceipt';
+import { PAPER_SIZES } from '../utils/receiptHelpers';
+
+const compressImageToDataUrl = (file, maxW = 360, keepPng = false) => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!keepPng) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL(keepPng ? 'image/png' : 'image/jpeg', keepPng ? 0.9 : 0.82));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+};
+
+const SignatoryCard = ({ title, roleKey, value, onChange, staffList, disabled, onUpload }) => {
+  const [search, setSearch] = useState('');
+
+  const filteredStaff = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return staffList;
+    return staffList.filter(
+      (m) =>
+        m.name?.toLowerCase().includes(q) ||
+        m.memberId?.toLowerCase().includes(q) ||
+        m.designation?.toLowerCase().includes(q)
+    );
+  }, [staffList, search]);
+
+  const currentMemberId = typeof value?.memberRef === 'object' ? value.memberRef?._id : (value?.memberRef || '');
+
+  const handleModeChange = (mode) => {
+    if (mode === 'member') {
+      onChange({ ...value, mode: 'member' });
+    } else {
+      onChange({ ...value, mode: 'manual', memberRef: null });
+    }
+  };
+
+  const handleSelectMember = (memberId) => {
+    const member = staffList.find((m) => m._id === memberId);
+    if (member) {
+      onChange({
+        ...value,
+        mode: 'member',
+        memberRef: member._id,
+        name: member.name,
+        memberId: member.memberId,
+        designation: value.designation || title
+      });
+    } else {
+      onChange({ ...value, mode: 'member', memberRef: null });
+    }
+  };
+
+  return (
+    <div
+      style={{
+        background: 'rgba(255,255,255,0.03)',
+        border: '1px solid var(--glass-border)',
+        borderRadius: '14px',
+        padding: '1.15rem',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '0.85rem'
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-primary)' }}>
+          {title}
+        </h4>
+        <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.72rem', fontWeight: '700', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={value?.showSignature !== false}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...value, showSignature: e.target.checked })}
+          />
+          Show Signature Image
+        </label>
+      </div>
+
+      {/* Mode Selector */}
+      <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => handleModeChange('member')}
+          style={{
+            flex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '0.35rem',
+            padding: '0.45rem 0.65rem',
+            borderRadius: '8px',
+            border: '1px solid',
+            borderColor: value?.mode === 'member' ? 'var(--primary)' : 'var(--glass-border)',
+            background: value?.mode === 'member' ? 'var(--primary-light)' : 'transparent',
+            color: value?.mode === 'member' ? 'var(--primary)' : 'var(--text-secondary)',
+            fontSize: '0.76rem',
+            fontWeight: '700',
+            cursor: disabled ? 'not-allowed' : 'pointer'
+          }}
+        >
+          <UserCheck size={14} /> From Member List
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => handleModeChange('manual')}
+          style={{
+            flex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '0.35rem',
+            padding: '0.45rem 0.65rem',
+            borderRadius: '8px',
+            border: '1px solid',
+            borderColor: value?.mode !== 'member' ? 'var(--primary)' : 'var(--glass-border)',
+            background: value?.mode !== 'member' ? 'var(--primary-light)' : 'transparent',
+            color: value?.mode !== 'member' ? 'var(--primary)' : 'var(--text-secondary)',
+            fontSize: '0.76rem',
+            fontWeight: '700',
+            cursor: disabled ? 'not-allowed' : 'pointer'
+          }}
+        >
+          <User size={14} /> Manual Entry
+        </button>
+      </div>
+
+      {value?.mode === 'member' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <div style={{ position: 'relative' }}>
+            <Search size={14} style={{ position: 'absolute', left: '0.65rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Search member by name or Member ID..."
+              value={search}
+              disabled={disabled}
+              onChange={(e) => setSearch(e.target.value)}
+              style={{ paddingLeft: '2rem', fontSize: '0.8rem', padding: '0.45rem 0.65rem 0.45rem 2rem' }}
+            />
+          </div>
+          <select
+            className="form-select"
+            value={currentMemberId || ''}
+            disabled={disabled}
+            onChange={(e) => handleSelectMember(e.target.value)}
+            style={{ fontSize: '0.82rem', padding: '0.5rem 0.65rem' }}
+          >
+            <option value="">-- Select Member --</option>
+            {filteredStaff.map((m) => (
+              <option key={m._id} value={m._id}>
+                {m.name} ({m.memberId}) — {m.designation}
+              </option>
+            ))}
+          </select>
+          {value?.name && (
+            <div style={{ fontSize: '0.74rem', color: 'var(--success)', fontWeight: '600' }}>
+              Selected: {value.name} {value.memberId ? `(${value.memberId})` : ''}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: '0.5rem' }}>
+          <div>
+            <label className="form-label" style={{ fontSize: '0.72rem' }}>Full Name</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder={`Enter ${title} name`}
+              value={value?.name || ''}
+              disabled={disabled}
+              onChange={(e) => onChange({ ...value, name: e.target.value })}
+              style={{ fontSize: '0.82rem', padding: '0.45rem 0.65rem' }}
+            />
+          </div>
+          <div>
+            <label className="form-label" style={{ fontSize: '0.72rem' }}>Member ID</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Optional"
+              value={value?.memberId || ''}
+              disabled={disabled}
+              onChange={(e) => onChange({ ...value, memberId: e.target.value })}
+              style={{ fontSize: '0.82rem', padding: '0.45rem 0.65rem' }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Signature Upload */}
+      <div style={{ paddingTop: '0.5rem', borderTop: '1px dashed var(--glass-border)' }}>
+        <label className="form-label" style={{ fontSize: '0.72rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+          <Upload size={12} /> Authorised Signature Image (Optional)
+        </label>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            disabled={disabled}
+            onChange={(e) => onUpload(e, roleKey)}
+            style={{ fontSize: '0.74rem', maxWidth: '100%' }}
+          />
+          {value?.signatureUrl && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#FDF9EE', padding: '4px 8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}>
+              <img src={value.signatureUrl} alt={`${title} signature`} style={{ height: '32px', maxWidth: '90px', objectFit: 'contain' }} />
+              {!disabled && (
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...value, signatureUrl: '' })}
+                  style={{ background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer', padding: '2px', display: 'flex' }}
+                  title="Remove signature"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const FIELD_TOGGLE_OPTIONS = [
+  { key: 'logo', label: 'Organisation Logo' },
+  { key: 'address', label: 'Organisation Address' },
+  { key: 'contactNumber', label: 'Contact Number' },
+  { key: 'email', label: 'Email Address' },
+  { key: 'registrationNumber', label: 'Registration / GST No.' },
+  { key: 'transactionId', label: 'Transaction ID' },
+  { key: 'memberId', label: 'Payer / Recipient Member ID' },
+  { key: 'category', label: 'Income / Expense Category' },
+  { key: 'description', label: 'Purpose / Description' },
+  { key: 'account', label: 'Account Name' },
+  { key: 'paymentMethod', label: 'Payment Method' },
+  { key: 'paymentReference', label: 'Payment Reference Number' },
+  { key: 'pendingBalance', label: 'Pending Balance (when due)' },
+  { key: 'amountInWords', label: 'Amount in Words' },
+  { key: 'receiverSignature', label: "Receiver's Signature (Voucher)" },
+  { key: 'footerMessage', label: 'Footer Message' }
+];
+
+const ReceiptSettings = () => {
+  const { selectedProgram } = useProgram();
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [staffList, setStaffList] = useState([]);
+  const [canEdit, setCanEdit] = useState(false);
+  const [seqPreview, setSeqPreview] = useState(null);
+  const [previewType, setPreviewType] = useState('Income');
+  const [previewCancelled, setPreviewCancelled] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const [form, setForm] = useState({
+    organisationName: '',
+    address: '',
+    contactNumber: '',
+    email: '',
+    registrationNumber: '',
+    logo: '',
+    incomePrefix: 'INC',
+    expensePrefix: 'EXP',
+    financialYear: '',
+    useFinancialYearRange: false,
+    incomeStartNumber: 1,
+    expenseStartNumber: 1,
+    numberPadding: 4,
+    defaultPaperSize: 'a5-landscape',
+    customWidthMm: 210,
+    customHeightMm: 148,
+    defaultFitMode: 'fit',
+    theme: 'cream',
+    language: 'en',
+    footerMessage: 'This is an official receipt.',
+    president: { mode: 'manual', memberRef: null, name: '', memberId: '', designation: 'President', signatureUrl: '', showSignature: true },
+    secretary: { mode: 'manual', memberRef: null, name: '', memberId: '', designation: 'Secretary', signatureUrl: '', showSignature: true },
+    treasurer: { mode: 'manual', memberRef: null, name: '', memberId: '', designation: 'Treasurer', signatureUrl: '', showSignature: true },
+    enableDigitalSignatures: false,
+    enableSeal: false,
+    sealUrl: '',
+    showSignatoryNames: true,
+    showMemberId: true,
+    visibleFields: {
+      logo: true,
+      address: true,
+      contactNumber: true,
+      email: false,
+      registrationNumber: true,
+      transactionId: true,
+      memberId: true,
+      category: true,
+      description: true,
+      account: true,
+      paymentMethod: true,
+      paymentReference: true,
+      pendingBalance: true,
+      amountInWords: true,
+      footerMessage: true,
+      receiverSignature: true
+    }
+  });
+
+  const showToast = (msg, type = 'success') => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  useEffect(() => {
+    if (!selectedProgram) return;
+    const loadAll = async () => {
+      setLoading(true);
+      try {
+        const [setRes, staffRes] = await Promise.all([
+          api.get('/receipts/settings'),
+          api.get('/staff').catch(() => ({ data: [] }))
+        ]);
+        const s = setRes.data?.settings || {};
+        setForm((prev) => ({
+          ...prev,
+          ...s,
+          president: { ...prev.president, ...(s.president || {}) },
+          secretary: { ...prev.secretary, ...(s.secretary || {}) },
+          treasurer: { ...prev.treasurer, ...(s.treasurer || {}) },
+          visibleFields: { ...prev.visibleFields, ...(s.visibleFields || {}) }
+        }));
+        setSeqPreview(setRes.data?.sequencePreview || null);
+        setCanEdit(!!setRes.data?.canEdit);
+        setStaffList(Array.isArray(staffRes.data) ? staffRes.data : []);
+      } catch (err) {
+        showToast(err.response?.data?.message || 'Failed to load receipt settings', 'error');
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadAll();
+  }, [selectedProgram]);
+
+  const handleImageUpload = async (e, targetField) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('File too large. Maximum allowed size is 2MB.', 'error');
+      return;
+    }
+    try {
+      const keepPng = file.type === 'image/png' || file.type === 'image/webp';
+      const dataUrl = await compressImageToDataUrl(file, targetField === 'sealUrl' ? 280 : 340, keepPng);
+      if (['president', 'secretary', 'treasurer'].includes(targetField)) {
+        setForm((prev) => ({
+          ...prev,
+          [targetField]: { ...prev[targetField], signatureUrl: dataUrl }
+        }));
+      } else {
+        setForm((prev) => ({ ...prev, [targetField]: dataUrl }));
+      }
+    } catch (err) {
+      showToast('Image upload failed: ' + (err.message || 'Error'), 'error');
+    }
+    e.target.value = '';
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    if (!canEdit) return;
+    setSaving(true);
+    try {
+      const { data } = await api.put('/receipts/settings', form);
+      setSeqPreview(data.sequencePreview || seqPreview);
+      showToast('Receipt & Signatory Settings saved successfully!');
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to save settings', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const samplePreviewTx = useMemo(() => ({
+    transactionId: 'TXN-PREVIEW-001',
+    type: previewType,
+    date: new Date().toISOString(),
+    partyType: 'Member',
+    partyName: previewType === 'Income' ? '[Sample Payer Name]' : '[Sample Payee / Vendor Name]',
+    partyMember: { name: previewType === 'Income' ? '[Sample Payer Name]' : '[Sample Payee / Vendor]', memberId: 'MEM-0001' },
+    category: previewType === 'Income' ? 'Sample Income Category' : 'Sample Expense Category',
+    description: previewType === 'Income' ? 'Sample receipt preview description' : 'Sample voucher preview description',
+    account: { name: previewType === 'Income' ? 'Cash Box' : 'Bank Account', type: previewType === 'Income' ? 'Cash' : 'Bank' },
+    paymentMethod: previewType === 'Income' ? 'Cash' : 'Bank Transfer',
+    paymentReference: previewType === 'Expense' ? 'UTR000000000' : '',
+    amount: 12550,
+    pendingAmount: 0,
+    status: previewCancelled ? 'Cancelled' : 'Cleared',
+    receiptNumber: previewType === 'Income'
+      ? (seqPreview?.nextIncomeNumber || `${form.incomePrefix || 'INC'}-${form.financialYear || new Date().getFullYear()}-${String(form.incomeStartNumber || 1).padStart(form.numberPadding || 4, '0')}`)
+      : (seqPreview?.nextExpenseNumber || `${form.expensePrefix || 'EXP'}-${form.financialYear || new Date().getFullYear()}-${String(form.expenseStartNumber || 1).padStart(form.numberPadding || 4, '0')}`)
+  }), [previewType, previewCancelled, seqPreview, form.incomePrefix, form.expensePrefix, form.financialYear, form.incomeStartNumber, form.expenseStartNumber, form.numberPadding]);
+
+  if (!selectedProgram) {
+    return <div className="glass-panel" style={{ padding: '2rem' }}>Please select a workspace/program first.</div>;
+  }
+
+  if (loading) {
+    return (
+      <div className="glass-panel" style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+        <Loader2 size={28} style={{ animation: 'spin 1s linear infinite', marginBottom: '0.5rem' }} />
+        <div>Loading Receipt & Signatory Settings...</div>
+      </div>
+    );
+  }
+
+  const disabled = !canEdit;
+
+  return (
+    <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      {toast && (
+        <div
+          style={{
+            position: 'fixed',
+            top: '5rem',
+            right: '1.5rem',
+            zIndex: 99999,
+            background: toast.type === 'error' ? '#DC2626' : '#059669',
+            color: '#FFF',
+            padding: '0.75rem 1.25rem',
+            borderRadius: '10px',
+            boxShadow: '0 10px 25px rgba(0,0,0,0.35)',
+            fontSize: '0.85rem',
+            fontWeight: '700',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem'
+          }}
+        >
+          {toast.type === 'error' ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
+          {toast.msg}
+        </div>
+      )}
+
+      {!canEdit && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.65rem',
+            padding: '0.9rem 1.2rem',
+            borderRadius: '12px',
+            background: 'rgba(245,158,11,0.1)',
+            border: '1px solid rgba(245,158,11,0.3)',
+            color: '#F59E0B',
+            fontWeight: '700',
+            fontSize: '0.85rem'
+          }}
+        >
+          <ShieldAlert size={18} />
+          Read-Only Mode: Only authorised administrators can modify Receipt & Signatory Settings.
+        </div>
+      )}
+
+      {/* 1. Organisation Header Details */}
+      <div className="glass-panel" style={{ padding: '1.5rem' }}>
+        <h3 style={{ margin: '0 0 1rem', fontSize: '1.05rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <FileText size={18} style={{ color: 'var(--primary)' }} />
+          Organisation Details for Receipts & Vouchers
+        </h3>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Organisation Name</label>
+            <input type="text" className="form-input" value={form.organisationName} disabled={disabled} onChange={(e) => setForm({ ...form, organisationName: e.target.value })} placeholder={selectedProgram?.name || 'Organisation Name'} />
+          </div>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Registration / GST Number</label>
+            <input type="text" className="form-input" value={form.registrationNumber} disabled={disabled} onChange={(e) => setForm({ ...form, registrationNumber: e.target.value })} placeholder="e.g. REG/2026/001" />
+          </div>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Contact Number</label>
+            <input type="text" className="form-input" value={form.contactNumber} disabled={disabled} onChange={(e) => setForm({ ...form, contactNumber: e.target.value })} placeholder={selectedProgram?.phone || '+91 ...'} />
+          </div>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Email Address</label>
+            <input type="email" className="form-input" value={form.email} disabled={disabled} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={selectedProgram?.email || 'contact@org.com'} />
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Organisation Address</label>
+            <textarea className="form-textarea" rows="2" value={form.address} disabled={disabled} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder={selectedProgram?.address || 'Full address'} />
+          </div>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Organisation Logo (Optional)</label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <input type="file" accept="image/*" disabled={disabled} onChange={(e) => handleImageUpload(e, 'logo')} style={{ fontSize: '0.8rem' }} />
+              {form.logo && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: '#FDF9EE', padding: '4px 8px', borderRadius: '6px' }}>
+                  <img src={form.logo} alt="Logo" style={{ height: '36px', maxWidth: '72px', objectFit: 'contain' }} />
+                  {!disabled && (
+                    <button type="button" onClick={() => setForm({ ...form, logo: '' })} style={{ background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer' }}>
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Automatic Numbering */}
+      <div className="glass-panel" style={{ padding: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+          <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <Hash size={18} style={{ color: 'var(--primary)' }} />
+            Automatic Sequential Receipt & Voucher Numbering
+          </h3>
+          {seqPreview && (
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', fontSize: '0.78rem', fontWeight: '700' }}>
+              <span className="badge badge-success">Next Income: {seqPreview.nextIncomeNumber}</span>
+              <span className="badge badge-danger">Next Expense: {seqPreview.nextExpenseNumber}</span>
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '1rem' }}>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Income Receipt Prefix</label>
+            <input type="text" className="form-input" value={form.incomePrefix} disabled={disabled} onChange={(e) => setForm({ ...form, incomePrefix: e.target.value.toUpperCase() })} placeholder="INC" />
+          </div>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Expense Voucher Prefix</label>
+            <input type="text" className="form-input" value={form.expensePrefix} disabled={disabled} onChange={(e) => setForm({ ...form, expensePrefix: e.target.value.toUpperCase() })} placeholder="EXP" />
+          </div>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Financial Year (blank = auto)</label>
+            <input type="text" className="form-input" value={form.financialYear} disabled={disabled} onChange={(e) => setForm({ ...form, financialYear: e.target.value })} placeholder="e.g. 2026 or 2026-27" />
+          </div>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Income Start Number</label>
+            <input type="number" min={1} className="form-input" value={form.incomeStartNumber} disabled={disabled} onChange={(e) => setForm({ ...form, incomeStartNumber: Number(e.target.value) })} />
+          </div>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Expense Start Number</label>
+            <input type="number" min={1} className="form-input" value={form.expenseStartNumber} disabled={disabled} onChange={(e) => setForm({ ...form, expenseStartNumber: Number(e.target.value) })} />
+          </div>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Number Digits (Padding)</label>
+            <select className="form-select" value={form.numberPadding} disabled={disabled} onChange={(e) => setForm({ ...form, numberPadding: Number(e.target.value) })}>
+              <option value={3}>3 (001)</option>
+              <option value={4}>4 (0001)</option>
+              <option value={5}>5 (00001)</option>
+              <option value={6}>6 (000001)</option>
+            </select>
+          </div>
+        </div>
+
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.9rem', fontSize: '0.82rem', cursor: 'pointer' }}>
+          <input type="checkbox" checked={!!form.useFinancialYearRange} disabled={disabled} onChange={(e) => setForm({ ...form, useFinancialYearRange: e.target.checked })} />
+          Use Indian Financial Year format (e.g. 2026-27) when Financial Year field is blank
+        </label>
+      </div>
+
+      {/* 3. Signatory Management */}
+      <div className="glass-panel" style={{ padding: '1.5rem' }}>
+        <h3 style={{ margin: '0 0 0.4rem', fontSize: '1.05rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <UserCheck size={18} style={{ color: 'var(--primary)' }} />
+          Signatory Management (Office Bearers)
+        </h3>
+        <p style={{ margin: '0 0 1.15rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+          Changing office bearers here only applies to <strong>future</strong> receipts. Previously issued receipts preserve their historical signatories.
+        </p>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
+          <SignatoryCard
+            title="Secretary"
+            roleKey="secretary"
+            value={form.secretary}
+            onChange={(val) => setForm({ ...form, secretary: val })}
+            staffList={staffList}
+            disabled={disabled}
+            onUpload={handleImageUpload}
+          />
+          <SignatoryCard
+            title="President"
+            roleKey="president"
+            value={form.president}
+            onChange={(val) => setForm({ ...form, president: val })}
+            staffList={staffList}
+            disabled={disabled}
+            onUpload={handleImageUpload}
+          />
+          <SignatoryCard
+            title="Treasurer"
+            roleKey="treasurer"
+            value={form.treasurer}
+            onChange={(val) => setForm({ ...form, treasurer: val })}
+            staffList={staffList}
+            disabled={disabled}
+            onUpload={handleImageUpload}
+          />
+        </div>
+
+        {/* Global Signature & Seal Controls */}
+        <div style={{ marginTop: '1.25rem', paddingTop: '1.15rem', borderTop: '1px solid var(--glass-border)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', alignItems: 'start' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', fontWeight: '600', cursor: 'pointer' }}>
+              <input type="checkbox" checked={!!form.enableDigitalSignatures} disabled={disabled} onChange={(e) => setForm({ ...form, enableDigitalSignatures: e.target.checked })} />
+              Enable Digital Signature Images (when off, leaves handwritten space)
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', fontWeight: '600', cursor: 'pointer' }}>
+              <input type="checkbox" checked={!!form.showSignatoryNames} disabled={disabled} onChange={(e) => setForm({ ...form, showSignatoryNames: e.target.checked })} />
+              Show Signatory Names below signature lines
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', fontWeight: '600', cursor: 'pointer' }}>
+              <input type="checkbox" checked={!!form.showMemberId} disabled={disabled} onChange={(e) => setForm({ ...form, showMemberId: e.target.checked })} />
+              Show Signatory Member ID
+            </label>
+          </div>
+
+          <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '0.9rem' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', fontWeight: '700', cursor: 'pointer', marginBottom: '0.6rem' }}>
+              <input type="checkbox" checked={!!form.enableSeal} disabled={disabled} onChange={(e) => setForm({ ...form, enableSeal: e.target.checked })} />
+              <Stamp size={15} style={{ color: 'var(--warning)' }} /> Enable Organisation Seal
+            </label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={disabled} onChange={(e) => handleImageUpload(e, 'sealUrl')} style={{ fontSize: '0.75rem' }} />
+              {form.sealUrl && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: '#FDF9EE', padding: '4px 8px', borderRadius: '6px' }}>
+                  <img src={form.sealUrl} alt="Seal" style={{ height: '42px', width: '42px', objectFit: 'contain' }} />
+                  {!disabled && (
+                    <button type="button" onClick={() => setForm({ ...form, sealUrl: '' })} style={{ background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer' }}>
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Theme, Language, Paper Size & Field Visibility */}
+      <div className="glass-panel" style={{ padding: '1.5rem' }}>
+        <h3 style={{ margin: '0 0 1rem', fontSize: '1.05rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <Sliders size={18} style={{ color: 'var(--primary)' }} />
+          Appearance, Paper Size & Visible Fields
+        </h3>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Receipt Theme</label>
+            <select className="form-select" value={form.theme} disabled={disabled} onChange={(e) => setForm({ ...form, theme: e.target.value })}>
+              <option value="cream">Classic Cream / Ivory</option>
+              <option value="white">Classic White</option>
+            </select>
+          </div>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Language</label>
+            <select className="form-select" value={form.language} disabled={disabled} onChange={(e) => setForm({ ...form, language: e.target.value })}>
+              <option value="en">English</option>
+              <option value="ml">Malayalam (മലയാളം)</option>
+              <option value="bilingual">Bilingual (English + Malayalam)</option>
+            </select>
+          </div>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Default Paper Size</label>
+            <select className="form-select" value={form.defaultPaperSize} disabled={disabled} onChange={(e) => setForm({ ...form, defaultPaperSize: e.target.value })}>
+              {Object.values(PAPER_SIZES).map((p) => (
+                <option key={p.id} value={p.id}>{p.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label className="form-label">Default Scale Mode</label>
+            <select className="form-select" value={form.defaultFitMode} disabled={disabled} onChange={(e) => setForm({ ...form, defaultFitMode: e.target.value })}>
+              <option value="fit">Fit to Page</option>
+              <option value="actual">Actual Size</option>
+            </select>
+          </div>
+        </div>
+
+        {form.defaultPaperSize === 'custom' && (
+          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+            <div className="form-group" style={{ margin: 0, width: '140px' }}>
+              <label className="form-label">Custom Width (mm)</label>
+              <input type="number" min={100} max={420} className="form-input" value={form.customWidthMm} disabled={disabled} onChange={(e) => setForm({ ...form, customWidthMm: Number(e.target.value) })} />
+            </div>
+            <div className="form-group" style={{ margin: 0, width: '140px' }}>
+              <label className="form-label">Custom Height (mm)</label>
+              <input type="number" min={80} max={420} className="form-input" value={form.customHeightMm} disabled={disabled} onChange={(e) => setForm({ ...form, customHeightMm: Number(e.target.value) })} />
+            </div>
+          </div>
+        )}
+
+        <div className="form-group" style={{ marginBottom: '1.15rem' }}>
+          <label className="form-label">Footer Message</label>
+          <input type="text" className="form-input" value={form.footerMessage} disabled={disabled} onChange={(e) => setForm({ ...form, footerMessage: e.target.value })} placeholder="This is an official receipt." />
+        </div>
+
+        <label className="form-label" style={{ marginBottom: '0.5rem' }}>Show / Hide Individual Receipt Fields</label>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '0.55rem' }}>
+          {FIELD_TOGGLE_OPTIONS.map(({ key, label }) => (
+            <label
+              key={key}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                padding: '0.45rem 0.65rem',
+                borderRadius: '8px',
+                background: 'rgba(255,255,255,0.03)',
+                border: '1px solid var(--glass-border)',
+                fontSize: '0.78rem',
+                cursor: 'pointer'
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={form.visibleFields?.[key] !== false}
+                disabled={disabled}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    visibleFields: { ...form.visibleFields, [key]: e.target.checked }
+                  })
+                }
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {/* Save Button */}
+      {canEdit && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <button type="submit" className="btn-gradient" disabled={saving} style={{ padding: '0.85rem 2.2rem', fontSize: '0.92rem' }}>
+            {saving ? <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> : <Save size={18} />}
+            {saving ? 'Saving Settings...' : 'Save & Update Receipt Settings'}
+          </button>
+        </div>
+      )}
+
+      {/* 5. Live Receipt Preview */}
+      <div className="glass-panel" style={{ padding: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+          <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <Eye size={18} style={{ color: 'var(--primary)' }} />
+            Live Receipt Preview
+          </h3>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => setPreviewType('Income')}
+              className={previewType === 'Income' ? 'btn-gradient' : 'btn-secondary-glass'}
+              style={{ padding: '0.4rem 0.9rem', fontSize: '0.78rem' }}
+            >
+              Income Receipt
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewType('Expense')}
+              className={previewType === 'Expense' ? 'btn-gradient' : 'btn-secondary-glass'}
+              style={{ padding: '0.4rem 0.9rem', fontSize: '0.78rem' }}
+            >
+              Payment Voucher
+            </button>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.76rem', color: 'var(--text-secondary)', cursor: 'pointer', marginLeft: '0.35rem' }}>
+              <input type="checkbox" checked={previewCancelled} onChange={(e) => setPreviewCancelled(e.target.checked)} />
+              Preview Cancelled Stamp
+            </label>
+          </div>
+        </div>
+
+        <div style={{ overflowX: 'auto', background: '#1E293B', padding: '1.25rem', borderRadius: '12px' }}>
+          <div style={{ minWidth: '680px', maxWidth: '810px', margin: '0 auto' }}>
+            <ClassicReceipt
+              transaction={samplePreviewTx}
+              settings={form}
+              program={selectedProgram}
+              useLiveSettings={true}
+            />
+          </div>
+        </div>
+        <p style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '0.6rem', textAlign: 'center' }}>
+          Preview uses placeholder sample transaction text. Actual receipts automatically fetch real payer/recipient, amount, and transaction data.
+        </p>
+      </div>
+    </form>
+  );
+};
+
+export default ReceiptSettings;
