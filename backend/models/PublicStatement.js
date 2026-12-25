@@ -102,6 +102,12 @@ const publicStatementSchema = new mongoose.Schema({
     default: () => ({})
   },
 
+  // Per-statement Fully Customisable QR Code Poster Design (never alters shareToken!)
+  qrDesign: {
+    type: mongoose.Schema.Types.Mixed,
+    default: null
+  },
+
   viewCount: { type: Number, default: 0 },
   tokenRegeneratedAt: { type: Date, default: null },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },

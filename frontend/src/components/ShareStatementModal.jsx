@@ -1,12 +1,15 @@
 import { useState, useRef } from 'react';
-import QRCode from 'react-qr-code';
+import html2canvas from 'html2canvas';
 import {
   X, Globe, Lock, QrCode, Copy, Check, Share2, Download, Printer,
-  ExternalLink, RefreshCw, Shield, CheckCircle2, AlertCircle, Loader2, Save
+  ExternalLink, RefreshCw, Shield, CheckCircle2, AlertCircle, Loader2, Save, Palette
 } from 'lucide-react';
 import api from '../utils/api';
 import { downloadBlob } from '../utils/downloadHelper';
 import { useProgram } from '../context/ProgramContext';
+import QrPosterCanvas from './QrPosterCanvas';
+import QrCodeDesignerModal from './QrCodeDesignerModal';
+import { createDefaultQrDesign } from '../utils/qrPosterDefaults';
 
 const DEFAULT_VISIBILITY = {
   orgLogo: true,
@@ -61,6 +64,7 @@ const ShareStatementModal = ({
 }) => {
   const { selectedProgram } = useProgram();
   const qrWrapRef = useRef(null);
+  const [designerOpen, setDesignerOpen] = useState(false);
 
   const [step, setStep] = useState('config'); // 'config' | 'share'
   const [statementDoc, setStatementDoc] = useState(null);
@@ -293,99 +297,60 @@ const ShareStatementModal = ({
     handleCopyLink();
   };
 
-  const handleDownloadQrPng = () => {
-    const svgEl = qrWrapRef.current?.querySelector('svg');
-    if (!svgEl) return;
-    const serializer = new XMLSerializer();
-    const svgBlob = new Blob([serializer.serializeToString(svgEl)], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(svgBlob);
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 1024;
-      canvas.height = 1320;
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.strokeStyle = '#1E3A8A';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(36, 36, canvas.width - 72, canvas.height - 72);
-      ctx.fillStyle = '#1E3A8A';
-      ctx.fillRect(36, 36, canvas.width - 72, 18);
-      ctx.fillStyle = '#0F172A';
-      ctx.font = 'bold 36px Arial, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(selectedProgram?.name || 'Zingronix One', canvas.width / 2, 128, 860);
-      ctx.fillStyle = '#2563EB';
-      ctx.font = 'bold 32px Arial, sans-serif';
-      ctx.fillText(statementDoc?.title || form.title, canvas.width / 2, 184, 860);
-      ctx.fillStyle = '#475569';
-      ctx.font = '600 22px Arial, sans-serif';
-      ctx.fillText(
-        form.statementType === 'income' ? 'INCOME STATEMENT' : form.statementType === 'expense' ? 'EXPENSE STATEMENT' : 'INCOME & EXPENSE STATEMENT',
-        canvas.width / 2,
-        228,
-        860
-      );
-      const qrSize = 680;
-      const qrX = (canvas.width - qrSize) / 2;
-      const qrY = 285;
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(qrX - 24, qrY - 24, qrSize + 48, qrSize + 48);
-      ctx.drawImage(img, qrX, qrY, qrSize, qrSize);
-      ctx.fillStyle = '#0F172A';
-      ctx.font = 'bold 28px "Noto Serif Malayalam", Arial, sans-serif';
-      ctx.fillText('കണക്കുകൾ കാണാൻ സ്കാൻ ചെയ്യുക', canvas.width / 2, 1060, 860);
-      ctx.fillStyle = '#64748B';
-      ctx.font = '600 22px Arial, sans-serif';
-      ctx.fillText('Scan with any camera • No Login Required', canvas.width / 2, 1110, 860);
-      ctx.fillStyle = '#94A3B8';
-      ctx.font = '500 17px monospace';
-      ctx.fillText(publicUrl.length > 62 ? `${publicUrl.slice(0, 62)}...` : publicUrl, canvas.width / 2, 1180, 900);
-      ctx.fillStyle = '#1E3A8A';
-      ctx.font = 'bold 19px Arial, sans-serif';
-      ctx.fillText('POWERED BY ZINGRONIX IT SOLUTIONS', canvas.width / 2, 1242, 860);
-      URL.revokeObjectURL(url);
+  const effectiveQrDesign = statementDoc?.qrDesign && Array.isArray(statementDoc.qrDesign.blocks)
+    ? statementDoc.qrDesign
+    : createDefaultQrDesign({
+        orgName: selectedProgram?.name || '',
+        subheading: '',
+        statementTitle: statementDoc?.title || form.title || 'Income & Expense Statement',
+        description: statementDoc?.description || form.description || '',
+        footerText: ''
+      });
+
+  const handleDownloadQrPng = async () => {
+    const el = qrWrapRef.current?.getPosterElement();
+    if (!el) return;
+    try {
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      const canvas = await html2canvas(el, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: false,
+        logging: false,
+        backgroundColor: effectiveQrDesign.background?.solidColor || '#1E1B8B'
+      });
       canvas.toBlob((blob) => {
         if (blob) {
           const safe = String(statementDoc?.title || form.title).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32);
-          downloadBlob(blob, `Statement_QR_${safe}.png`);
-          showToast('High-quality QR PNG downloaded!');
+          downloadBlob(blob, `QR_Poster_${safe}.png`);
+          showToast('High-quality QR Poster PNG downloaded!');
         }
       }, 'image/png', 1.0);
-    };
-    img.src = url;
+    } catch (err) {
+      showToast('Download failed: ' + (err.message || 'Error'), 'error');
+    }
   };
 
-  const handlePrintQr = () => {
-    const svgEl = qrWrapRef.current?.querySelector('svg');
-    if (!svgEl) return;
-    const iframe = document.createElement('iframe');
-    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
-    document.body.appendChild(iframe);
-    const doc = iframe.contentWindow.document;
-    doc.open();
-    doc.write(`<!doctype html><html><head><meta charset="utf-8" /><title>Statement QR</title>
-<style>@page{size:A4 portrait;margin:14mm;}*{box-sizing:border-box;}body{margin:0;font-family:Arial,sans-serif;display:flex;justify-content:center;align-items:center;min-height:90vh;color:#0f172a;}
-.card{max-width:540px;width:100%;border:4px solid #1e3a8a;padding:36px 28px;text-align:center;border-radius:10px;}
-.qr{display:inline-block;padding:18px;border:2px solid #cbd5e1;border-radius:12px;margin:20px 0;}.qr svg{width:280px;height:280px;display:block;}
-.url{font-size:11px;color:#64748b;word-break:break-all;font-family:monospace;margin:12px 0;}
-.foot{font-size:12px;font-weight:700;color:#1e3a8a;margin-top:16px;letter-spacing:.08em;}</style></head>
-<body><div class="card">
-<div style="font-size:22px;font-weight:800;">${selectedProgram?.name || ''}</div>
-<div style="font-size:20px;font-weight:700;color:#2563eb;margin-top:6px;">${statementDoc?.title || form.title}</div>
-<div style="font-size:13px;color:#475569;margin-top:4px;">Public Financial Statement • Read Only</div>
-<div class="qr">${svgEl.outerHTML}</div>
-<div style="font-size:16px;font-weight:700;">Scan to View Statement • No Login Required</div>
-<div class="url">${publicUrl}</div>
-<div class="foot">POWERED BY ZINGRONIX IT SOLUTIONS</div>
-</div></body></html>`);
-    doc.close();
-    setTimeout(() => {
-      try { iframe.contentWindow.focus(); iframe.contentWindow.print(); } catch { window.print(); }
-      setTimeout(() => { if (document.body.contains(iframe)) document.body.removeChild(iframe); }, 1500);
-    }, 300);
+  const handlePrintQr = async () => {
+    const el = qrWrapRef.current?.getPosterElement();
+    if (!el) return;
+    try {
+      const canvas = await html2canvas(el, { scale: 2, useCORS: true, backgroundColor: '#1E1B8B', logging: false });
+      const dataUrl = canvas.toDataURL('image/png');
+      const iframe = document.createElement('iframe');
+      iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+      document.body.appendChild(iframe);
+      const doc = iframe.contentWindow.document;
+      doc.open();
+      doc.write(`<!doctype html><html><head><title>Print QR Poster</title><style>@page{size:A4 portrait;margin:10mm;}body{margin:0;display:flex;justify-content:center;align-items:center;min-height:95vh;background:#fff;}img{max-width:100%;max-height:92vh;object-fit:contain;}</style></head><body><img src="${dataUrl}" /></body></html>`);
+      doc.close();
+      setTimeout(() => {
+        try { iframe.contentWindow.focus(); iframe.contentWindow.print(); } catch { window.print(); }
+        setTimeout(() => { if (document.body.contains(iframe)) document.body.removeChild(iframe); }, 1500);
+      }, 300);
+    } catch (err) {
+      showToast('Print failed: ' + (err.message || 'Error'), 'error');
+    }
   };
 
   return (
@@ -613,15 +578,27 @@ const ShareStatementModal = ({
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.1rem' }}>
-              <div style={{ background: 'var(--surface-subtle)', border: '1px solid var(--glass-border)', borderRadius: '14px', padding: '1.15rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.8rem' }}>
-                <div ref={qrWrapRef} style={{ background: '#FFFFFF', padding: '16px', borderRadius: '14px', border: '2px solid #CBD5E1' }}>
-                  <QRCode value={publicUrl} size={196} level="H" bgColor="#FFFFFF" fgColor="#0F172A" />
+              <div style={{ background: 'var(--surface-subtle)', border: '1px solid var(--glass-border)', borderRadius: '14px', padding: '1rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.8rem' }}>
+                <div style={{ width: '250px', height: '312px', overflow: 'hidden', borderRadius: '12px', boxShadow: '0 10px 28px rgba(0,0,0,0.28)', position: 'relative' }}>
+                  <div style={{ transform: 'scale(0.463)', transformOrigin: 'top left', width: '540px', height: '675px' }}>
+                    <QrPosterCanvas
+                      ref={qrWrapRef}
+                      value={publicUrl}
+                      design={effectiveQrDesign}
+                      orgLogo={selectedProgram?.logo || ''}
+                      width={540}
+                      height={675}
+                    />
+                  </div>
                 </div>
+                <button type="button" className="btn-gradient" onClick={() => setDesignerOpen(true)} style={{ width: '100%', padding: '0.52rem 0.9rem', fontSize: '0.8rem' }}>
+                  <Palette size={15} /> Customise QR Design
+                </button>
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'center' }}>
-                  <button type="button" className="btn-gradient" onClick={handleDownloadQrPng} style={{ padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}>
+                  <button type="button" className="btn-secondary-glass" onClick={handleDownloadQrPng} style={{ padding: '0.42rem 0.85rem', fontSize: '0.76rem' }}>
                     <Download size={14} /> Download PNG
                   </button>
-                  <button type="button" className="btn-secondary-glass" onClick={handlePrintQr} style={{ padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}>
+                  <button type="button" className="btn-secondary-glass" onClick={handlePrintQr} style={{ padding: '0.42rem 0.85rem', fontSize: '0.76rem' }}>
                     <Printer size={14} /> Print QR
                   </button>
                 </div>
@@ -661,6 +638,18 @@ const ShareStatementModal = ({
           </div>
         )}
       </div>
+
+      {/* Full QR Code Poster Designer Studio */}
+      <QrCodeDesignerModal
+        isOpen={designerOpen}
+        onClose={() => setDesignerOpen(false)}
+        statement={statementDoc}
+        publicUrl={publicUrl}
+        onDesignSaved={(updated) => {
+          setStatementDoc(updated);
+          if (typeof onSaved === 'function') onSaved(updated);
+        }}
+      />
     </div>
   );
 };

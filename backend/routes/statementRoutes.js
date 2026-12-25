@@ -1,10 +1,33 @@
 const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
+const multer = require('multer');
 const PublicStatement = require('../models/PublicStatement');
+const QrTemplate = require('../models/QrTemplate');
+const ReceiptAsset = require('../models/ReceiptAsset');
 const Transaction = require('../models/Transaction');
 const Program = require('../models/Program');
 const { protect } = require('../middleware/authMiddleware');
+
+const qrAssetUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 3 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const ext = String(file.originalname || '').toLowerCase().split('.').pop();
+    const ok = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(String(file.mimetype || '').toLowerCase()) ||
+      ['png', 'jpg', 'jpeg', 'webp'].includes(ext);
+    if (!ok) return cb(new Error('Unsupported format. Upload PNG, JPG, JPEG, or WEBP.'));
+    cb(null, true);
+  }
+});
+
+const detectImageMime = (buf) => {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return 'image/png';
+  if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return 'image/jpeg';
+  if (buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return null;
+};
 
 const ALLOWED_VISIBILITY_KEYS = [
   'orgLogo', 'orgName', 'txDate', 'receiptNumber', 'voucherNumber',
@@ -394,6 +417,131 @@ router.post('/:id/refresh-snapshot', protect, async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ message: error.message || 'Failed to refresh fixed statement' });
+  }
+});
+
+// @route   POST /api/statements/qr-asset
+// @desc    Upload custom QR centre logo or poster background image permanently to MongoDB (Admin ONLY)
+router.post('/qr-asset', protect, async (req, res) => {
+  const authorized = await canManageStatements(req);
+  if (!authorized) {
+    return res.status(403).json({ message: 'Only authorised administrators can upload QR design assets.' });
+  }
+  if (!req.programId) return res.status(400).json({ message: 'No program selected' });
+
+  qrAssetUpload.single('file')(req, res, async (err) => {
+    try {
+      if (err) {
+        return res.status(400).json({ message: err.code === 'LIMIT_FILE_SIZE' ? 'Image too large (max 3 MB).' : err.message });
+      }
+      if (!req.file?.buffer) return res.status(400).json({ message: 'No image file received.' });
+      const mime = detectImageMime(req.file.buffer);
+      if (!mime) return res.status(400).json({ message: 'Invalid image file. Use PNG, JPG, JPEG, or WEBP.' });
+
+      const asset = await ReceiptAsset.create({
+        programId: req.programId,
+        kind: req.body?.kind === 'bg' ? 'logo' : 'logo',
+        originalName: req.file.originalname || 'qr-asset',
+        mimeType: mime,
+        size: req.file.buffer.length,
+        data: req.file.buffer,
+        uploadedBy: req.user._id
+      });
+
+      const url = `/api/receipts/asset/${asset._id}?v=${Date.now()}`;
+      res.status(201).json({
+        url,
+        assetId: asset._id,
+        originalName: asset.originalName,
+        mimeType: mime,
+        size: asset.size
+      });
+    } catch (uploadErr) {
+      console.error('QR_ASSET_UPLOAD_ERROR:', uploadErr);
+      res.status(500).json({ message: uploadErr.message || 'Failed to save QR asset.' });
+    }
+  });
+});
+
+// @route   GET /api/statements/qr-templates
+// @desc    Get saved custom QR templates & default template for current program
+router.get('/qr-templates', protect, async (req, res) => {
+  try {
+    if (!req.programId) return res.status(400).json({ message: 'No program selected' });
+    const templates = await QrTemplate.find({ programId: req.programId }).sort({ isDefault: -1, updatedAt: -1 }).lean();
+    res.json({ templates });
+  } catch (error) {
+    res.status(500).json({ message: error.message || 'Failed to load templates' });
+  }
+});
+
+// @route   POST /api/statements/qr-templates
+// @desc    Save a custom QR template (or save as Default Template for workspace)
+router.post('/qr-templates', protect, async (req, res) => {
+  try {
+    if (!req.programId) return res.status(400).json({ message: 'No program selected' });
+    const authorized = await canManageStatements(req);
+    if (!authorized) {
+      return res.status(403).json({ message: 'Only authorised administrators can save QR templates.' });
+    }
+    const { name, design, isDefault } = req.body;
+    if (!name || !String(name).trim()) return res.status(400).json({ message: 'Template name is required.' });
+    if (!design || typeof design !== 'object') return res.status(400).json({ message: 'Design data is required.' });
+
+    if (isDefault) {
+      await QrTemplate.updateMany({ programId: req.programId, isDefault: true }, { $set: { isDefault: false } });
+    }
+
+    const template = await QrTemplate.create({
+      programId: req.programId,
+      name: String(name).trim(),
+      isDefault: !!isDefault,
+      design,
+      createdBy: req.user._id
+    });
+    res.status(201).json({ template, message: isDefault ? 'Saved as Default QR Template!' : 'Custom template saved!' });
+  } catch (error) {
+    res.status(500).json({ message: error.message || 'Failed to save template' });
+  }
+});
+
+// @route   DELETE /api/statements/qr-templates/:templateId
+// @desc    Delete a saved custom QR template
+router.delete('/qr-templates/:templateId', protect, async (req, res) => {
+  try {
+    if (!req.programId) return res.status(400).json({ message: 'No program selected' });
+    const authorized = await canManageStatements(req);
+    if (!authorized) return res.status(403).json({ message: 'Only authorised administrators can delete templates.' });
+    const deleted = await QrTemplate.findOneAndDelete({ _id: req.params.templateId, programId: req.programId });
+    if (!deleted) return res.status(404).json({ message: 'Template not found' });
+    res.json({ message: 'Template deleted.' });
+  } catch (error) {
+    res.status(500).json({ message: error.message || 'Failed to delete template' });
+  }
+});
+
+// @route   PUT /api/statements/:id/qr-design
+// @desc    Save custom QR poster design for a statement (NEVER modifies shareToken or link!)
+router.put('/:id/qr-design', protect, async (req, res) => {
+  try {
+    if (!req.programId) return res.status(400).json({ message: 'No program selected' });
+    const authorized = await canManageStatements(req);
+    if (!authorized) {
+      return res.status(403).json({ message: 'Only authorised administrators can customise QR designs.' });
+    }
+    const { qrDesign } = req.body;
+    if (!qrDesign || typeof qrDesign !== 'object') {
+      return res.status(400).json({ message: 'Invalid qrDesign payload' });
+    }
+    const updated = await PublicStatement.findOneAndUpdate(
+      { _id: req.params.id, programId: req.programId },
+      { $set: { qrDesign, updatedBy: req.user._id } },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ message: 'Public statement not found' });
+    res.json({ message: 'QR Design saved permanently!', statement: updated });
+  } catch (error) {
+    res.status(500).json({ message: error.message || 'Failed to save QR design' });
   }
 });
 

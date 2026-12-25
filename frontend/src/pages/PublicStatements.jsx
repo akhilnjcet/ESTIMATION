@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   QrCode, Plus, Edit2, Trash2, ExternalLink, Copy, Share2, RefreshCw,
-  Globe, Lock, Eye, Clock, CheckCircle2, AlertCircle, Loader2
+  Globe, Lock, Eye, Clock, CheckCircle2, AlertCircle, Loader2, Palette
 } from 'lucide-react';
 import api from '../utils/api';
 import { useProgram } from '../context/ProgramContext';
 import ShareStatementModal from '../components/ShareStatementModal';
+import QrCodeDesignerModal from '../components/QrCodeDesignerModal';
 
 const PublicStatements = () => {
   const { selectedProgram } = useProgram();
@@ -17,6 +18,7 @@ const PublicStatements = () => {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
+  const [designTarget, setDesignTarget] = useState(null);
   const [toast, setToast] = useState(null);
 
   const showToast = (msg, type = 'success') => {
@@ -236,6 +238,9 @@ const PublicStatements = () => {
                       </button>
                       {canManage && (
                         <>
+                          <button className="btn-icon" style={{ width: '32px', height: '32px', color: 'var(--secondary)' }} onClick={() => setDesignTarget(st)} title="Customise QR Poster Design">
+                            <Palette size={14} />
+                          </button>
                           <button className="btn-icon" style={{ width: '32px', height: '32px' }} onClick={() => { setEditTarget(st); setModalOpen(true); }} title="Edit & QR Code">
                             <Edit2 size={14} />
                           </button>
@@ -272,6 +277,14 @@ const PublicStatements = () => {
         categories={categories}
         onClose={() => { setModalOpen(false); setEditTarget(null); }}
         onSaved={() => loadData()}
+      />
+
+      <QrCodeDesignerModal
+        isOpen={!!designTarget}
+        statement={designTarget}
+        publicUrl={designTarget?.shareToken ? getPublicUrl(designTarget.shareToken) : ''}
+        onClose={() => setDesignTarget(null)}
+        onDesignSaved={() => loadData()}
       />
     </div>
   );
