@@ -402,7 +402,7 @@ const Ledger = () => {
 
         {/* Collapsible Advanced Filters */}
         {showFilters && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem', alignItems: 'end', padding: '0.9rem', marginBottom: '1rem', borderRadius: '12px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem', alignItems: 'end', padding: '0.9rem', marginBottom: '1rem', borderRadius: '12px', background: 'var(--surface-subtle)', border: '1px solid var(--glass-border)' }}>
             <div>
               <label className="form-label" style={{ fontSize: '0.7rem' }}>From Date</label>
               <input type="date" className="form-input" value={dateFrom} onChange={e => setDateFrom(e.target.value)} style={{ padding: '0.4rem 0.6rem', fontSize: '0.8rem' }} />
@@ -584,14 +584,16 @@ const Ledger = () => {
                 justifyContent: 'space-between', 
                 alignItems: 'center', 
                 marginBottom: '1.25rem',
-                background: 'rgba(15, 23, 42, 0.95)',
-                padding: '1rem 1.5rem',
+                background: 'var(--modal-header-bg)',
+                padding: '1rem 1.25rem',
                 borderRadius: '16px',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                boxShadow: '0 10px 25px rgba(0,0,0,0.5)',
+                border: '1px solid var(--glass-border)',
+                boxShadow: '0 10px 25px rgba(0,0,0,0.2)',
                 position: 'sticky',
                 top: 0,
-                zIndex: 10
+                zIndex: 10,
+                flexWrap: 'wrap',
+                gap: '0.5rem'
               }}
             >
               <button className="btn-secondary-glass" onClick={() => setPreviewData(null)}>

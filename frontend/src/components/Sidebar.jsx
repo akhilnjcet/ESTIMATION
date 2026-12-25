@@ -340,7 +340,9 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
             </div>
             <button
               onClick={() => {
+                const savedTheme = localStorage.getItem('erp_theme');
                 localStorage.clear();
+                if (savedTheme) localStorage.setItem('erp_theme', savedTheme);
                 window.location.href = '/login';
               }}
               style={{

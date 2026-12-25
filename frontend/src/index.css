@@ -18,14 +18,22 @@
   --info-light: rgba(6, 182, 212, 0.12);
 
   /* Dark Enterprise Theme (#0B1220) */
+  color-scheme: dark;
   --bg-main: #0B1220;
   --bg-card: rgba(255, 255, 255, 0.06);
   --bg-card-solid: #111C31;
-  --glass-header: rgba(11, 18, 32, 0.85);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --glass-border-hover: rgba(59, 130, 246, 0.35);
+  --modal-surface: #0F172A;
+  --modal-header-bg: #111C31;
+  --modal-subbar-bg: #0B1324;
+  --preview-stage-bg: #1E293B;
+  --modal-backdrop: rgba(6, 12, 24, 0.85);
+  --surface-subtle: rgba(255, 255, 255, 0.04);
+  --surface-elevated: rgba(255, 255, 255, 0.07);
+  --glass-header: rgba(11, 18, 32, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-border-hover: rgba(59, 130, 246, 0.4);
   --bg-grid-line: rgba(255, 255, 255, 0.015);
-  --bg-radial: radial-gradient(circle at 50% -20%, rgba(59, 130, 246, 0.08) 0%, transparent 65%);
+  --bg-radial: radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.09) 0%, transparent 60%);
 
   --sidebar-bg: #0E1726;
   --sidebar-glass: rgba(14, 23, 38, 0.95);
@@ -65,14 +73,22 @@
 
 /* Light Theme Variant */
 [data-theme='light'] {
+  color-scheme: light;
   --bg-main: #F1F5F9;
-  --bg-card: rgba(255, 255, 255, 0.95);
+  --bg-card: rgba(255, 255, 255, 0.96);
   --bg-card-solid: #FFFFFF;
-  --glass-header: rgba(255, 255, 255, 0.9);
-  --glass-border: rgba(226, 232, 240, 0.8);
-  --glass-border-hover: rgba(59, 130, 246, 0.4);
+  --modal-surface: #FFFFFF;
+  --modal-header-bg: #F8FAFC;
+  --modal-subbar-bg: #F1F5F9;
+  --preview-stage-bg: #E2E8F0;
+  --modal-backdrop: rgba(15, 23, 42, 0.55);
+  --surface-subtle: #F8FAFC;
+  --surface-elevated: #EFF6FF;
+  --glass-header: rgba(255, 255, 255, 0.92);
+  --glass-border: rgba(148, 163, 184, 0.38);
+  --glass-border-hover: rgba(59, 130, 246, 0.45);
   --bg-grid-line: rgba(15, 23, 42, 0.03);
-  --bg-radial: radial-gradient(circle at 50% -20%, rgba(59, 130, 246, 0.05) 0%, transparent 65%);
+  --bg-radial: radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.06) 0%, transparent 60%);
 
   --sidebar-bg: #FFFFFF;
   --sidebar-glass: rgba(255, 255, 255, 0.95);
@@ -88,10 +104,10 @@
   --th-color: #334155;
 
   --text-primary: #0F172A;
-  --text-secondary: #475569;
-  --text-muted: #94A3B8;
+  --text-secondary: #334155;
+  --text-muted: #64748B;
 
-  --shadow-card: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --shadow-card: 0 8px 24px rgba(15, 23, 42, 0.07);
 }
 
 /* Reset & Global Base */
@@ -106,15 +122,15 @@
 body {
   background-color: var(--bg-main);
   background-image: 
-    radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.08) 0%, transparent 60%),
-    linear-gradient(rgba(255, 255, 255, 0.015) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+    var(--bg-radial),
+    linear-gradient(var(--bg-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bg-grid-line) 1px, transparent 1px);
   background-size: 100% 100%, 32px 32px, 32px 32px;
   color: var(--text-primary);
   min-height: 100vh;
   overflow-x: hidden;
   position: relative;
-  transition: background-color 0.3s ease, color 0.3s ease;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 /* Custom Scrollbar */
@@ -305,6 +321,24 @@ body {
   margin-top: 0.2rem;
 }
 
+/* Ensure receipt preview modals & containers stay crisp and uncropped across breakpoints */
+.receipt-preview-stage {
+  background: var(--preview-stage-bg);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.page-title svg {
+  flex-shrink: 0;
+  color: var(--primary);
+}
+
+[data-theme='light'] .page-title {
+  background: linear-gradient(135deg, #0F172A 40%, #2563EB 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
 /* Form Controls */
 .form-group {
   display: flex;
@@ -339,11 +373,28 @@ body {
   background: var(--bg-card-solid);
 }
 
-.form-input::placeholder {
+.form-input::placeholder,
+.form-textarea::placeholder {
   color: var(--text-muted);
+  opacity: 0.85;
 }
 
-select option {
+.form-input:disabled,
+.form-select:disabled,
+.form-textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Crisp date picker icons in both Light & Dark modes */
+input[type='date'],
+input[type='datetime-local'],
+input[type='time'] {
+  color-scheme: inherit;
+}
+
+select option,
+select optgroup {
   background-color: var(--bg-card-solid);
   color: var(--text-primary);
 }

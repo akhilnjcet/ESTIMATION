@@ -144,9 +144,9 @@ const BulkReceiptModal = ({ isOpen, onClose, transactionIds = [], initialAction 
         position: 'fixed',
         inset: 0,
         zIndex: 100000,
-        background: 'rgba(6, 12, 24, 0.9)',
-        backdropFilter: 'blur(14px)',
-        padding: '1rem',
+        background: 'var(--modal-backdrop)',
+        backdropFilter: 'blur(12px)',
+        padding: '0.65rem',
         overflowY: 'auto'
       }}
     >
@@ -177,34 +177,36 @@ const BulkReceiptModal = ({ isOpen, onClose, transactionIds = [], initialAction 
         style={{
           maxWidth: '1020px',
           margin: '0 auto',
-          background: '#0F172A',
-          border: '1px solid rgba(255,255,255,0.12)',
+          background: 'var(--modal-surface)',
+          border: '1px solid var(--glass-border)',
           borderRadius: '16px',
-          overflow: 'hidden'
+          overflow: 'hidden',
+          color: 'var(--text-primary)'
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1rem 1.25rem', borderBottom: '1px solid rgba(255,255,255,0.1)', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.9rem 1.15rem', background: 'var(--modal-header-bg)', borderBottom: '1px solid var(--glass-border)', flexWrap: 'wrap', gap: '0.75rem' }}>
           <div>
-            <h3 style={{ margin: 0, color: '#FFF', fontSize: '1.05rem', fontWeight: '800' }}>
+            <h3 style={{ margin: 0, color: 'var(--text-primary)', fontSize: '1.02rem', fontWeight: '800' }}>
               Bulk Receipt Export ({items.length} Selected)
             </h3>
-            <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: '#94A3B8' }}>
+            <p style={{ margin: '2px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
               Each transaction maintains its own separate sequential receipt / payment voucher.
             </p>
           </div>
           <button
             onClick={onClose}
-            style={{ background: 'rgba(239,68,68,0.16)', border: '1px solid rgba(239,68,68,0.35)', color: '#FCA5A5', borderRadius: '8px', padding: '0.45rem', cursor: 'pointer', display: 'flex' }}
+            style={{ background: 'var(--danger-light)', border: '1px solid rgba(239,68,68,0.35)', color: 'var(--danger)', borderRadius: '8px', padding: '0.42rem', cursor: 'pointer', display: 'flex' }}
+            aria-label="Close bulk modal"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Options & Actions */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.85rem', alignItems: 'flex-end', justifyContent: 'space-between', padding: '0.9rem 1.25rem', background: '#111C31', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.85rem', alignItems: 'flex-end', justifyContent: 'space-between', padding: '0.85rem 1.15rem', background: 'var(--modal-subbar-bg)', borderBottom: '1px solid var(--glass-border)' }}>
           <div style={{ display: 'flex', gap: '0.7rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <div>
-              <label style={{ fontSize: '0.68rem', color: '#94A3B8', fontWeight: '700', display: 'block', marginBottom: '2px' }}>PAPER SIZE</label>
+              <label style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '2px' }}>PAPER SIZE</label>
               <select className="form-select" value={paperSize} onChange={(e) => setPaperSize(e.target.value)} style={{ padding: '0.4rem 0.65rem', fontSize: '0.8rem' }}>
                 {Object.values(PAPER_SIZES).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
               </select>
@@ -216,7 +218,7 @@ const BulkReceiptModal = ({ isOpen, onClose, transactionIds = [], initialAction 
               </>
             )}
             <div>
-              <label style={{ fontSize: '0.68rem', color: '#94A3B8', fontWeight: '700', display: 'block', marginBottom: '2px' }}>SCALE</label>
+              <label style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '2px' }}>SCALE</label>
               <select className="form-select" value={fitMode} onChange={(e) => setFitMode(e.target.value)} style={{ padding: '0.4rem 0.65rem', fontSize: '0.8rem' }}>
                 <option value="fit">Fit to Page</option>
                 <option value="actual">Actual Size</option>
@@ -224,16 +226,16 @@ const BulkReceiptModal = ({ isOpen, onClose, transactionIds = [], initialAction 
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <button className="btn-gradient" onClick={handleZip} disabled={loading || !!busy || !items.length} style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem' }}>
+          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+            <button className="btn-gradient" onClick={handleZip} disabled={loading || !!busy || !items.length} style={{ padding: '0.44rem 0.85rem', fontSize: '0.78rem' }}>
               {busy === 'zip' ? <Loader2 size={14} className="spin" /> : <FileArchive size={14} />}
               Download ZIP (Separate PDFs)
             </button>
-            <button className="btn-secondary-glass" onClick={handleCombinedPdf} disabled={loading || !!busy || !items.length} style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem' }}>
+            <button className="btn-secondary-glass" onClick={handleCombinedPdf} disabled={loading || !!busy || !items.length} style={{ padding: '0.44rem 0.85rem', fontSize: '0.78rem' }}>
               {busy === 'pdf' ? <Loader2 size={14} className="spin" /> : <FileStack size={14} />}
               Single PDF (1 per page)
             </button>
-            <button className="btn-secondary-glass" onClick={handleBulkPrint} disabled={loading || !!busy || !items.length} style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem' }}>
+            <button className="btn-secondary-glass" onClick={handleBulkPrint} disabled={loading || !!busy || !items.length} style={{ padding: '0.44rem 0.85rem', fontSize: '0.78rem' }}>
               {busy === 'print' ? <Loader2 size={14} className="spin" /> : <Printer size={14} />}
               Print All
             </button>
@@ -242,27 +244,27 @@ const BulkReceiptModal = ({ isOpen, onClose, transactionIds = [], initialAction 
 
         {/* Progress Bar */}
         {progress && (
-          <div style={{ padding: '0.65rem 1.25rem', background: '#172554', color: '#BFDBFE', fontSize: '0.8rem', fontWeight: '700' }}>
+          <div style={{ padding: '0.65rem 1.15rem', background: 'var(--primary-light)', color: 'var(--primary)', fontSize: '0.8rem', fontWeight: '700' }}>
             Generating {progress.current} of {progress.total}: {progress.label}...
-            <div style={{ height: '5px', background: 'rgba(255,255,255,0.15)', borderRadius: '99px', marginTop: '5px', overflow: 'hidden' }}>
-              <div style={{ height: '100%', width: `${(progress.current / progress.total) * 100}%`, background: '#3B82F6', transition: 'width 0.2s ease' }} />
+            <div style={{ height: '5px', background: 'rgba(59,130,246,0.2)', borderRadius: '99px', marginTop: '5px', overflow: 'hidden' }}>
+              <div style={{ height: '100%', width: `${(progress.current / progress.total) * 100}%`, background: 'var(--primary)', transition: 'width 0.2s ease' }} />
             </div>
           </div>
         )}
 
-        {/* Receipts Preview Scroll List */}
-        <div style={{ padding: '1.25rem', background: '#1E293B', display: 'flex', flexDirection: 'column', gap: '1.5rem', maxHeight: '72vh', overflowY: 'auto' }}>
+        {/* Receipts Preview Scroll List (independent cream/white receipt inside theme-aware stage) */}
+        <div className="receipt-preview-stage" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '1.5rem', maxHeight: '72vh', overflowY: 'auto' }}>
           {loading ? (
-            <div style={{ textAlign: 'center', padding: '3rem', color: '#CBD5E1' }}>
+            <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>
               <Loader2 size={28} className="spin" style={{ marginBottom: '0.5rem' }} />
               <div>Preparing {transactionIds.length} individual receipts...</div>
             </div>
           ) : error ? (
-            <div style={{ textAlign: 'center', padding: '2rem', color: '#FCA5A5', fontWeight: '700' }}>{error}</div>
+            <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--danger)', fontWeight: '700' }}>{error}</div>
           ) : (
             items.map((item) => (
-              <div key={item.transaction._id} style={{ overflowX: 'auto' }}>
-                <div style={{ fontSize: '0.72rem', color: '#94A3B8', fontWeight: '700', marginBottom: '0.35rem', paddingLeft: '0.2rem' }}>
+              <div key={item.transaction._id} style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: '700', marginBottom: '0.35rem', paddingLeft: '0.2rem' }}>
                   #{item.receipt?.receiptNumber} — {item.transaction.type}
                 </div>
                 <div style={{ minWidth: '680px', maxWidth: '810px', margin: '0 auto' }}>

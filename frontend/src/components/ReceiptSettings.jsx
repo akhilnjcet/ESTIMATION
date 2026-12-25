@@ -35,6 +35,29 @@ const compressImageToDataUrl = (file, maxW = 360, keepPng = false) => {
   });
 };
 
+const normalizeClientSignatory = (sig, defaultDesignation) => {
+  if (!sig || typeof sig !== 'object') {
+    return { mode: 'manual', memberRef: null, name: '', memberId: '', designation: defaultDesignation, signatureUrl: '', showSignature: true };
+  }
+  const memberObj = sig.memberRef && typeof sig.memberRef === 'object' ? sig.memberRef : null;
+  const refId = memberObj?._id || (typeof sig.memberRef === 'string' && sig.memberRef.trim() ? sig.memberRef.trim() : null) || sig.memberRefId || null;
+  const rawName = sig.mode === 'member' && memberObj?.name ? memberObj.name : (sig.name || '');
+  const rawMemberId = sig.mode === 'member' && memberObj?.memberId ? memberObj.memberId : (sig.memberId || '');
+  const clean = (v) => {
+    const s = v === null || v === undefined ? '' : String(v).trim();
+    return s.toLowerCase() === 'null' || s.toLowerCase() === 'undefined' ? '' : s;
+  };
+  return {
+    mode: sig.mode === 'member' ? 'member' : 'manual',
+    memberRef: sig.mode === 'member' ? refId : null,
+    name: clean(rawName),
+    memberId: clean(rawMemberId),
+    designation: clean(sig.designation) || defaultDesignation,
+    signatureUrl: sig.signatureUrl || '',
+    showSignature: sig.showSignature !== false
+  };
+};
+
 const SignatoryCard = ({ title, roleKey, value, onChange, staffList, disabled, onUpload }) => {
   const [search, setSearch] = useState('');
 
@@ -78,7 +101,7 @@ const SignatoryCard = ({ title, roleKey, value, onChange, staffList, disabled, o
   return (
     <div
       style={{
-        background: 'rgba(255,255,255,0.03)',
+        background: 'var(--surface-subtle)',
         border: '1px solid var(--glass-border)',
         borderRadius: '14px',
         padding: '1.15rem',
@@ -397,9 +420,9 @@ const ReceiptSettings = () => {
           ...prev,
           ...s,
           ...hydratedFooterFields,
-          president: { ...prev.president, ...(s.president || {}) },
-          secretary: { ...prev.secretary, ...(s.secretary || {}) },
-          treasurer: { ...prev.treasurer, ...(s.treasurer || {}) },
+          president: normalizeClientSignatory(s.president, 'President'),
+          secretary: normalizeClientSignatory(s.secretary, 'Secretary'),
+          treasurer: normalizeClientSignatory(s.treasurer, 'Treasurer'),
           visibleFields: hydratedVisible
         }));
         lastSavedQuickRef.current = JSON.stringify({
@@ -607,7 +630,13 @@ const ReceiptSettings = () => {
     setSaving(true);
     try {
       // Never send temporary blob URLs or overwrite permanent seal metadata during general settings save
-      const payload = { ...form };
+      // Always normalize memberRef to string ObjectId (fixes populated object save bug!)
+      const payload = {
+        ...form,
+        president: normalizeClientSignatory(form.president, 'President'),
+        secretary: normalizeClientSignatory(form.secretary, 'Secretary'),
+        treasurer: normalizeClientSignatory(form.treasurer, 'Treasurer')
+      };
       delete payload.sealAssetId;
       delete payload.sealOriginalName;
       delete payload.sealMimeType;
@@ -618,10 +647,13 @@ const ReceiptSettings = () => {
       }
 
       const { data } = await api.put('/receipts/settings', payload);
-      // Preserve returned permanent seal fields from database
+      // Sync authoritative returned signatories & permanent seal fields from database
       if (data.settings) {
         setForm((prev) => ({
           ...prev,
+          president: normalizeClientSignatory(data.settings.president, 'President'),
+          secretary: normalizeClientSignatory(data.settings.secretary, 'Secretary'),
+          treasurer: normalizeClientSignatory(data.settings.treasurer, 'Treasurer'),
           sealUrl: data.settings.sealUrl || '',
           sealAssetId: data.settings.sealAssetId || null,
           sealOriginalName: data.settings.sealOriginalName || '',
@@ -917,7 +949,7 @@ const ReceiptSettings = () => {
             </label>
           </div>
 
-          <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <div style={{ background: 'var(--surface-subtle)', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.86rem', fontWeight: '800', cursor: disabled ? 'not-allowed' : 'pointer' }}>
                 <input
@@ -949,7 +981,7 @@ const ReceiptSettings = () => {
 
             {/* Saved Seal Preview Box (checkerboard shows PNG transparency clearly) */}
             {form.sealUrl && resolveAssetUrl(form.sealUrl) && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap', padding: '0.65rem', borderRadius: '10px', border: '1px solid var(--glass-border)', background: 'rgba(0,0,0,0.18)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap', padding: '0.65rem', borderRadius: '10px', border: '1px solid var(--glass-border)', background: 'var(--bg-card-solid)' }}>
                 <div
                   style={{
                     width: '84px',
@@ -1298,7 +1330,7 @@ const ReceiptSettings = () => {
                 gap: '0.45rem',
                 padding: '0.45rem 0.65rem',
                 borderRadius: '8px',
-                background: 'rgba(255,255,255,0.03)',
+                background: 'var(--surface-subtle)',
                 border: '1px solid var(--glass-border)',
                 fontSize: '0.78rem',
                 cursor: 'pointer'
@@ -1362,7 +1394,7 @@ const ReceiptSettings = () => {
           </div>
         </div>
 
-        <div style={{ overflowX: 'auto', background: '#1E293B', padding: '1.25rem', borderRadius: '12px' }}>
+        <div className="receipt-preview-stage" style={{ padding: '1rem', borderRadius: '12px', border: '1px solid var(--glass-border)' }}>
           <div style={{ minWidth: '680px', maxWidth: '810px', margin: '0 auto' }}>
             <ClassicReceipt
               transaction={samplePreviewTx}

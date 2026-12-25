@@ -100,20 +100,39 @@ const ClassicReceipt = forwardRef(({
         sealUrl: effectiveSealUrl
       };
 
-  const resolveSig = (roleKey, fallbackLabel) => {
-    const src = useLiveSettings
-      ? settings?.[roleKey]
-      : (receipt?.signatoriesSnapshot?.[roleKey] || settings?.[roleKey]);
-    if (!src) {
-      return { name: '', memberId: '', designation: fallbackLabel, signatureUrl: '', showSignature: true };
-    }
+  const cleanSigText = (val) => {
+    const s = val === null || val === undefined ? '' : String(val).trim();
+    if (!s || s.toLowerCase() === 'null' || s.toLowerCase() === 'undefined') return '';
+    return s;
+  };
+
+  const extractSig = (src, fallbackLabel) => {
+    if (!src) return { name: '', memberId: '', designation: fallbackLabel, signatureUrl: '', showSignature: true };
     const memberObj = src.memberRef && typeof src.memberRef === 'object' ? src.memberRef : null;
+    const rawName = src.mode === 'member' && memberObj?.name ? memberObj.name : src.name;
+    const rawMemberId = src.mode === 'member' && memberObj?.memberId ? memberObj.memberId : src.memberId;
     return {
-      name: (src.mode === 'member' && memberObj?.name ? memberObj.name : src.name) || '',
-      memberId: (src.mode === 'member' && memberObj?.memberId ? memberObj.memberId : src.memberId) || '',
-      designation: src.designation || fallbackLabel,
+      name: cleanSigText(rawName),
+      memberId: cleanSigText(rawMemberId),
+      designation: cleanSigText(src.designation) || fallbackLabel,
       signatureUrl: src.signatureUrl || '',
       showSignature: src.showSignature !== false
+    };
+  };
+
+  const resolveSig = (roleKey, fallbackLabel) => {
+    const live = extractSig(settings?.[roleKey], fallbackLabel);
+    if (useLiveSettings) return live;
+
+    // Preserve historical signatory snapshot when present;
+    // ONLY fall back to current saved settings if the historical snapshot name is empty (legacy blank record)!
+    const snap = extractSig(receipt?.signatoriesSnapshot?.[roleKey], fallbackLabel);
+    return {
+      name: snap.name || live.name,
+      memberId: snap.name ? (snap.memberId || live.memberId) : live.memberId,
+      designation: snap.designation || live.designation || fallbackLabel,
+      signatureUrl: snap.signatureUrl || live.signatureUrl,
+      showSignature: snap.showSignature !== false && live.showSignature !== false
     };
   };
 
@@ -132,12 +151,18 @@ const ClassicReceipt = forwardRef(({
         footerMessage: settings?.footerMessage ?? ''
       }
     : {
-        enableDigitalSignatures: receipt?.displayConfigSnapshot?.enableDigitalSignatures ?? !!settings?.enableDigitalSignatures,
+        enableDigitalSignatures: settings?.enableDigitalSignatures !== undefined
+          ? !!settings.enableDigitalSignatures
+          : !!receipt?.displayConfigSnapshot?.enableDigitalSignatures,
         enableSeal: settings?.enableSeal !== undefined
           ? !!settings.enableSeal
           : !!receipt?.displayConfigSnapshot?.enableSeal,
-        showSignatoryNames: receipt?.displayConfigSnapshot?.showSignatoryNames ?? (settings?.showSignatoryNames !== false),
-        showMemberId: receipt?.displayConfigSnapshot?.showMemberId ?? (settings?.showMemberId !== false),
+        showSignatoryNames: settings?.showSignatoryNames !== undefined
+          ? settings.showSignatoryNames !== false
+          : (receipt?.displayConfigSnapshot?.showSignatoryNames !== false),
+        showMemberId: settings?.showMemberId !== undefined
+          ? settings.showMemberId !== false
+          : (receipt?.displayConfigSnapshot?.showMemberId !== false),
         theme: overrideOptions.theme || receipt?.displayConfigSnapshot?.theme || settings?.theme || 'cream',
         language: overrideOptions.language || receipt?.displayConfigSnapshot?.language || settings?.language || 'en',
         footerMessage: receipt?.displayConfigSnapshot?.footerMessage ?? settings?.footerMessage ?? ''
@@ -204,7 +229,7 @@ const ClassicReceipt = forwardRef(({
     contactLineParts.push(`${labels.regNo}: ${orgSnap.registrationNumber}`);
   }
 
-  const orgDisplayName = orgSnap.name || '[Organisation Name]';
+  const orgDisplayName = orgSnap.name || (useLiveSettings ? '[Organisation Name]' : '');
 
   return (
     <div

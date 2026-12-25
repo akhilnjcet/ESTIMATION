@@ -92,26 +92,29 @@ const buildSignatorySnapshot = async (sig, defaultDesignation) => {
     };
   }
 
-  let name = sig.name || '';
-  let memberId = sig.memberId || '';
+  let name = typeof sig.name === 'string' ? sig.name.trim() : '';
+  let memberId = typeof sig.memberId === 'string' ? sig.memberId.trim() : '';
   let memberRefId = null;
 
   if (sig.mode === 'member' && sig.memberRef) {
     if (typeof sig.memberRef === 'object' && sig.memberRef._id) {
       memberRefId = sig.memberRef._id;
-      name = sig.memberRef.name || name;
-      memberId = sig.memberRef.memberId || memberId;
+      name = String(sig.memberRef.name || name).trim();
+      memberId = String(sig.memberRef.memberId || memberId).trim();
     } else {
       memberRefId = sig.memberRef;
       try {
         const staffDoc = await Staff.findById(sig.memberRef).select('name memberId designation').lean();
         if (staffDoc) {
-          name = staffDoc.name || name;
-          memberId = staffDoc.memberId || memberId;
+          name = String(staffDoc.name || name).trim();
+          memberId = String(staffDoc.memberId || memberId).trim();
         }
-      } catch (_) { /* ignore invalid ref */ }
+      } catch { /* ignore invalid ref */ }
     }
   }
+
+  if (name.toLowerCase() === 'null' || name.toLowerCase() === 'undefined') name = '';
+  if (memberId.toLowerCase() === 'null' || memberId.toLowerCase() === 'undefined') memberId = '';
 
   return {
     mode: sig.mode || 'manual',

@@ -51,6 +51,8 @@ const ReceiptActionModal = ({
 
   const [busyAction, setBusyAction] = useState('');
   const [toast, setToast] = useState(null);
+  const [hasMissingSignatories, setHasMissingSignatories] = useState(false);
+  const [canRefreshSignatories, setCanRefreshSignatories] = useState(false);
   const autoTriggeredRef = useRef(false);
 
   const role = localStorage.getItem('role') || 'user';
@@ -77,6 +79,8 @@ const ReceiptActionModal = ({
         setReceipt(data.receipt);
         setTxData(data.transaction || transaction);
         setSettings(data.settings);
+        setHasMissingSignatories(!!data.hasMissingSignatories);
+        setCanRefreshSignatories(!!data.canRefreshSignatories);
         if (data.settings) {
           setPaperSize(data.settings.defaultPaperSize || 'a5-landscape');
           setCustomWidthMm(data.settings.customWidthMm || 210);
@@ -190,7 +194,8 @@ const ReceiptActionModal = ({
     try {
       const { data } = await api.post(`/receipts/${receipt._id}/refresh-snapshot`);
       setReceipt(data.receipt);
-      showToast('Receipt snapshot refreshed & logged in history.');
+      setHasMissingSignatories(false);
+      showToast('Receipt signatory & organisation details updated from current settings.');
     } catch (err) {
       showToast(err.response?.data?.message || 'Refresh failed', 'error');
     } finally {
@@ -224,12 +229,12 @@ const ReceiptActionModal = ({
         position: 'fixed',
         inset: 0,
         zIndex: 100000,
-        background: 'rgba(6, 12, 24, 0.88)',
-        backdropFilter: 'blur(14px)',
+        background: 'var(--modal-backdrop)',
+        backdropFilter: 'blur(12px)',
         display: 'flex',
         flexDirection: 'column',
         overflowY: 'auto',
-        padding: '0.85rem'
+        padding: '0.65rem'
       }}
     >
       {/* Toast */}
@@ -262,50 +267,54 @@ const ReceiptActionModal = ({
           width: '100%',
           maxWidth: '1040px',
           margin: '0 auto',
-          background: '#0F172A',
-          border: '1px solid rgba(255,255,255,0.12)',
+          background: 'var(--modal-surface)',
+          border: '1px solid var(--glass-border)',
           borderRadius: '16px',
           overflow: 'hidden',
-          boxShadow: '0 24px 60px rgba(0,0,0,0.55)',
+          boxShadow: '0 24px 60px rgba(0,0,0,0.35)',
           display: 'flex',
-          flexDirection: 'column'
+          flexDirection: 'column',
+          color: 'var(--text-primary)'
         }}
       >
-        {/* Top Action Header */}
+        {/* Top Action Header (sticky on mobile so Download / Print / Share / Close remain accessible) */}
         <div
           style={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 10,
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
             flexWrap: 'wrap',
-            gap: '0.75rem',
-            padding: '0.9rem 1.25rem',
-            background: 'rgba(15, 23, 42, 0.98)',
-            borderBottom: '1px solid rgba(255,255,255,0.1)'
+            gap: '0.65rem',
+            padding: '0.85rem 1.1rem',
+            background: 'var(--modal-header-bg)',
+            borderBottom: '1px solid var(--glass-border)'
           }}
         >
-          <div>
-            <h3 style={{ margin: 0, color: '#FFF', fontSize: '1rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <FileText size={18} style={{ color: isExpense ? '#F87171' : '#4ADE80' }} />
+          <div style={{ minWidth: '180px', flex: '1 1 auto' }}>
+            <h3 style={{ margin: 0, color: 'var(--text-primary)', fontSize: '0.98rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+              <FileText size={18} style={{ color: isExpense ? 'var(--danger)' : 'var(--success)' }} />
               {isExpense ? 'Expense Payment Voucher' : 'Income Receipt'}
               {receipt?.receiptNumber && (
-                <span style={{ color: '#FCA5A5', fontSize: '0.85rem', fontWeight: '700', background: 'rgba(185,28,28,0.2)', padding: '0.15rem 0.55rem', borderRadius: '6px' }}>
+                <span style={{ color: '#B91C1C', fontSize: '0.8rem', fontWeight: '800', background: 'rgba(185,28,28,0.12)', border: '1px solid rgba(185,28,28,0.28)', padding: '0.1rem 0.5rem', borderRadius: '6px' }}>
                   {receipt.receiptNumber}
                 </span>
               )}
             </h3>
-            <div style={{ fontSize: '0.73rem', color: '#94A3B8', marginTop: '2px' }}>
-              {isExpense ? 'Paid To' : 'Received From'}: <strong style={{ color: '#E2E8F0' }}>{party.name}</strong>
+            <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+              {isExpense ? 'Paid To' : 'Received From'}: <strong style={{ color: 'var(--text-primary)' }}>{party.name}</strong>
               {party.memberId ? ` (${party.memberId})` : ''} &nbsp;•&nbsp; ₹{formatINR(txData?.amount, 2)}
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <button
               className="btn-secondary-glass"
               onClick={handleDownloadPdf}
               disabled={loading || !!error || !!busyAction}
-              style={{ padding: '0.45rem 0.85rem', fontSize: '0.8rem' }}
+              style={{ padding: '0.42rem 0.78rem', fontSize: '0.78rem' }}
             >
               {busyAction === 'download' ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
               Download PDF
@@ -314,7 +323,7 @@ const ReceiptActionModal = ({
               className="btn-secondary-glass"
               onClick={handlePrint}
               disabled={loading || !!error || !!busyAction}
-              style={{ padding: '0.45rem 0.85rem', fontSize: '0.8rem' }}
+              style={{ padding: '0.42rem 0.78rem', fontSize: '0.78rem' }}
             >
               {busyAction === 'print' ? <Loader2 size={14} className="spin" /> : <Printer size={14} />}
               Print
@@ -323,7 +332,7 @@ const ReceiptActionModal = ({
               className="btn-secondary-glass"
               onClick={handleShare}
               disabled={loading || !!error || !!busyAction}
-              style={{ padding: '0.45rem 0.85rem', fontSize: '0.8rem' }}
+              style={{ padding: '0.42rem 0.78rem', fontSize: '0.78rem' }}
             >
               {busyAction === 'share' ? <Loader2 size={14} className="spin" /> : <Share2 size={14} />}
               Share
@@ -332,7 +341,7 @@ const ReceiptActionModal = ({
               className="btn-secondary-glass"
               onClick={handleWhatsAppShare}
               disabled={loading || !!error}
-              style={{ padding: '0.45rem 0.7rem', fontSize: '0.78rem', color: '#4ADE80' }}
+              style={{ padding: '0.42rem 0.65rem', fontSize: '0.76rem', color: 'var(--success)' }}
               title="Share Summary via WhatsApp"
             >
               <ExternalLink size={14} /> WhatsApp
@@ -340,15 +349,16 @@ const ReceiptActionModal = ({
             <button
               onClick={onClose}
               style={{
-                background: 'rgba(239,68,68,0.16)',
+                background: 'var(--danger-light)',
                 border: '1px solid rgba(239,68,68,0.35)',
-                color: '#FCA5A5',
+                color: 'var(--danger)',
                 borderRadius: '8px',
-                padding: '0.45rem',
+                padding: '0.42rem',
                 cursor: 'pointer',
                 display: 'flex'
               }}
               title="Close"
+              aria-label="Close receipt modal"
             >
               <X size={18} />
             </button>
@@ -360,9 +370,9 @@ const ReceiptActionModal = ({
           style={{
             display: 'flex',
             gap: '0.35rem',
-            padding: '0.55rem 1.25rem',
-            background: '#111C31',
-            borderBottom: '1px solid rgba(255,255,255,0.08)',
+            padding: '0.55rem 1.1rem',
+            background: 'var(--modal-subbar-bg)',
+            borderBottom: '1px solid var(--glass-border)',
             overflowX: 'auto'
           }}
         >
@@ -378,21 +388,52 @@ const ReceiptActionModal = ({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '0.4rem',
-                padding: '0.45rem 0.9rem',
+                padding: '0.45rem 0.88rem',
                 borderRadius: '8px',
                 border: 'none',
                 cursor: 'pointer',
-                fontSize: '0.8rem',
+                fontSize: '0.79rem',
                 fontWeight: '700',
                 whiteSpace: 'nowrap',
                 background: activeTab === id ? 'linear-gradient(135deg, var(--primary), var(--secondary))' : 'transparent',
-                color: activeTab === id ? '#FFF' : '#94A3B8'
+                color: activeTab === id ? '#FFFFFF' : 'var(--text-secondary)'
               }}
             >
               <Icon size={14} /> {label}
             </button>
           ))}
         </div>
+
+        {/* Admin banner when an existing receipt had blank signatory snapshot while settings are now configured */}
+        {!loading && !error && hasMissingSignatories && (isAdmin || canRefreshSignatories) && (
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.6rem',
+              padding: '0.65rem 1.1rem',
+              background: 'var(--warning-light)',
+              borderBottom: '1px solid rgba(245,158,11,0.35)',
+              color: 'var(--text-primary)',
+              fontSize: '0.78rem'
+            }}
+          >
+            <span>
+              <strong>Notice:</strong> This receipt was originally issued before all signatories were configured. Showing live configured names — click to permanently save them to this receipt’s record.
+            </span>
+            <button
+              type="button"
+              className="btn-secondary-glass"
+              onClick={handleRefreshSnapshot}
+              disabled={busyAction === 'refresh'}
+              style={{ padding: '0.35rem 0.75rem', fontSize: '0.74rem' }}
+            >
+              <RefreshCw size={13} /> Save Current Signatories
+            </button>
+          </div>
+        )}
 
         {/* Print Size Controls Bar (shown in Preview mode) */}
         {activeTab === 'preview' && !loading && !error && (
@@ -402,18 +443,18 @@ const ReceiptActionModal = ({
               flexWrap: 'wrap',
               gap: '0.85rem',
               alignItems: 'flex-end',
-              padding: '0.85rem 1.25rem',
-              background: '#0B1324',
-              borderBottom: '1px solid rgba(255,255,255,0.08)'
+              padding: '0.8rem 1.1rem',
+              background: 'var(--surface-subtle)',
+              borderBottom: '1px solid var(--glass-border)'
             }}
           >
             <div>
-              <label style={{ fontSize: '0.68rem', color: '#94A3B8', fontWeight: '700', display: 'block', marginBottom: '3px' }}>PAPER SIZE</label>
+              <label style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '3px' }}>PAPER SIZE</label>
               <select
                 className="form-select"
                 value={paperSize}
                 onChange={(e) => setPaperSize(e.target.value)}
-                style={{ padding: '0.4rem 0.65rem', fontSize: '0.8rem', minWidth: '185px' }}
+                style={{ padding: '0.4rem 0.65rem', fontSize: '0.8rem', minWidth: '175px' }}
               >
                 {Object.values(PAPER_SIZES).map((p) => (
                   <option key={p.id} value={p.id}>{p.label}</option>
@@ -424,7 +465,7 @@ const ReceiptActionModal = ({
             {paperSize === 'custom' && (
               <>
                 <div>
-                  <label style={{ fontSize: '0.68rem', color: '#94A3B8', fontWeight: '700', display: 'block', marginBottom: '3px' }}>WIDTH (mm)</label>
+                  <label style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '3px' }}>WIDTH (mm)</label>
                   <input
                     type="number"
                     className="form-input"
@@ -432,11 +473,11 @@ const ReceiptActionModal = ({
                     min={100}
                     max={420}
                     onChange={(e) => setCustomWidthMm(Number(e.target.value))}
-                    style={{ padding: '0.4rem 0.6rem', fontSize: '0.8rem', width: '90px' }}
+                    style={{ padding: '0.4rem 0.6rem', fontSize: '0.8rem', width: '88px' }}
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: '0.68rem', color: '#94A3B8', fontWeight: '700', display: 'block', marginBottom: '3px' }}>HEIGHT (mm)</label>
+                  <label style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '3px' }}>HEIGHT (mm)</label>
                   <input
                     type="number"
                     className="form-input"
@@ -444,14 +485,14 @@ const ReceiptActionModal = ({
                     min={80}
                     max={420}
                     onChange={(e) => setCustomHeightMm(Number(e.target.value))}
-                    style={{ padding: '0.4rem 0.6rem', fontSize: '0.8rem', width: '90px' }}
+                    style={{ padding: '0.4rem 0.6rem', fontSize: '0.8rem', width: '88px' }}
                   />
                 </div>
               </>
             )}
 
             <div>
-              <label style={{ fontSize: '0.68rem', color: '#94A3B8', fontWeight: '700', display: 'block', marginBottom: '3px' }}>SCALE MODE</label>
+              <label style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '3px' }}>SCALE MODE</label>
               <select
                 className="form-select"
                 value={fitMode}
@@ -464,7 +505,7 @@ const ReceiptActionModal = ({
             </div>
 
             <div>
-              <label style={{ fontSize: '0.68rem', color: '#94A3B8', fontWeight: '700', display: 'block', marginBottom: '3px' }}>PAPER THEME</label>
+              <label style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '3px' }}>PAPER THEME</label>
               <select
                 className="form-select"
                 value={overrideTheme || receipt?.displayConfigSnapshot?.theme || settings?.theme || 'cream'}
@@ -477,7 +518,7 @@ const ReceiptActionModal = ({
             </div>
 
             <div>
-              <label style={{ fontSize: '0.68rem', color: '#94A3B8', fontWeight: '700', display: 'block', marginBottom: '3px' }}>LANGUAGE</label>
+              <label style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: '700', display: 'block', marginBottom: '3px' }}>LANGUAGE</label>
               <select
                 className="form-select"
                 value={overrideLang || receipt?.displayConfigSnapshot?.language || settings?.language || 'en'}
@@ -492,15 +533,15 @@ const ReceiptActionModal = ({
           </div>
         )}
 
-        {/* Content Body */}
-        <div style={{ padding: '1.25rem', background: '#1E293B', minHeight: '340px' }}>
+        {/* Content Body (Preview stage adapts to Dark/Light; receipt paper inside stays classic Cream/White!) */}
+        <div className="receipt-preview-stage" style={{ padding: '1rem', minHeight: '320px' }}>
           {loading ? (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '4rem 1rem', color: '#CBD5E1', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '4rem 1rem', color: 'var(--text-secondary)', gap: '0.75rem' }}>
               <Loader2 size={32} style={{ animation: 'spin 1s linear infinite' }} />
               <div style={{ fontSize: '0.9rem', fontWeight: '600' }}>Preparing official receipt...</div>
             </div>
           ) : error ? (
-            <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#FCA5A5' }}>
+            <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--danger)' }}>
               <AlertCircle size={32} style={{ marginBottom: '0.5rem' }} />
               <div style={{ fontWeight: '700' }}>{error}</div>
             </div>
@@ -511,6 +552,7 @@ const ReceiptActionModal = ({
                 style={{
                   display: activeTab === 'details' ? 'none' : 'block',
                   overflowX: 'auto',
+                  WebkitOverflowScrolling: 'touch',
                   padding: paperSize === 'a4-portrait-top' && activeTab === 'preview' ? '0.5rem 0 4rem 0' : '0.25rem 0'
                 }}
               >
@@ -522,7 +564,7 @@ const ReceiptActionModal = ({
                     background: activeTab === 'preview' ? '#FFFFFF' : 'transparent',
                     padding: activeTab === 'preview' ? '14px' : '0',
                     borderRadius: activeTab === 'preview' ? '6px' : '0',
-                    boxShadow: activeTab === 'preview' ? '0 10px 30px rgba(0,0,0,0.35)' : 'none',
+                    boxShadow: activeTab === 'preview' ? '0 10px 30px rgba(0,0,0,0.2)' : 'none',
                     paddingBottom: activeTab === 'preview' && paperSize === 'a4-portrait-top' ? '140px' : (activeTab === 'preview' ? '14px' : '0')
                   }}
                 >
@@ -542,8 +584,8 @@ const ReceiptActionModal = ({
 
               {/* Details & Revision History Tab */}
               {activeTab === 'details' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', color: '#E2E8F0' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem', color: 'var(--text-primary)' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
                     {[
                       { label: isExpense ? 'Voucher Number' : 'Receipt Number', value: receipt?.receiptNumber || '-' },
                       { label: 'Transaction ID', value: getDisplayTransactionId(txData) },
@@ -560,29 +602,29 @@ const ReceiptActionModal = ({
                       { label: 'Status', value: txData?.status || 'Cleared' },
                       { label: 'Issued On', value: receipt?.issuedAt ? new Date(receipt.issuedAt).toLocaleString('en-GB') : '-' }
                     ].map(({ label, value }) => (
-                      <div key={label} style={{ background: '#0F172A', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px', padding: '0.75rem 0.9rem' }}>
-                        <div style={{ fontSize: '0.68rem', textTransform: 'uppercase', color: '#94A3B8', fontWeight: '700', letterSpacing: '0.04em' }}>{label}</div>
-                        <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#F8FAFC', marginTop: '2px', wordBreak: 'break-word' }}>{value}</div>
+                      <div key={label} style={{ background: 'var(--bg-card-solid)', border: '1px solid var(--glass-border)', borderRadius: '10px', padding: '0.75rem 0.9rem' }}>
+                        <div style={{ fontSize: '0.68rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: '700', letterSpacing: '0.04em' }}>{label}</div>
+                        <div style={{ fontSize: '0.9rem', fontWeight: '700', color: 'var(--text-primary)', marginTop: '2px', wordBreak: 'break-word' }}>{value}</div>
                       </div>
                     ))}
                   </div>
 
                   {txData?.description && (
-                    <div style={{ background: '#0F172A', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px', padding: '0.85rem 1rem' }}>
-                      <div style={{ fontSize: '0.68rem', textTransform: 'uppercase', color: '#94A3B8', fontWeight: '700' }}>Purpose / Description</div>
-                      <div style={{ fontSize: '0.9rem', marginTop: '4px' }}>{txData.description}</div>
+                    <div style={{ background: 'var(--bg-card-solid)', border: '1px solid var(--glass-border)', borderRadius: '10px', padding: '0.85rem 1rem' }}>
+                      <div style={{ fontSize: '0.68rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: '700' }}>Purpose / Description</div>
+                      <div style={{ fontSize: '0.9rem', color: 'var(--text-primary)', marginTop: '4px' }}>{txData.description}</div>
                     </div>
                   )}
 
                   {/* Historical Signatory Snapshot Notice + Admin Refresh */}
-                  <div style={{ background: '#0F172A', border: '1px solid rgba(245,158,11,0.3)', borderRadius: '10px', padding: '0.9rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                  <div style={{ background: 'var(--bg-card-solid)', border: '1px solid rgba(245,158,11,0.4)', borderRadius: '10px', padding: '0.9rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                     <div>
-                      <div style={{ fontSize: '0.82rem', fontWeight: '800', color: '#FBBF24' }}>Historical Signatory Preservation Active</div>
-                      <div style={{ fontSize: '0.75rem', color: '#CBD5E1', marginTop: '2px' }}>
-                        Secretary: {receipt?.signatoriesSnapshot?.secretary?.name || 'Blank'} • President: {receipt?.signatoriesSnapshot?.president?.name || 'Blank'} • Treasurer: {receipt?.signatoriesSnapshot?.treasurer?.name || 'Blank'}
+                      <div style={{ fontSize: '0.82rem', fontWeight: '800', color: 'var(--warning)' }}>Historical Signatory Preservation Active</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                        Secretary: {receipt?.signatoriesSnapshot?.secretary?.name || settings?.secretary?.name || 'Not set'} • President: {receipt?.signatoriesSnapshot?.president?.name || settings?.president?.name || 'Not set'} • Treasurer: {receipt?.signatoriesSnapshot?.treasurer?.name || settings?.treasurer?.name || 'Not set'}
                       </div>
                     </div>
-                    {isAdmin && (
+                    {(isAdmin || canRefreshSignatories) && (
                       <button
                         className="btn-secondary-glass"
                         onClick={handleRefreshSnapshot}
@@ -595,15 +637,15 @@ const ReceiptActionModal = ({
                   </div>
 
                   {/* Revision History Table */}
-                  <div style={{ background: '#0F172A', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px', padding: '1rem' }}>
-                    <h4 style={{ margin: '0 0 0.75rem 0', fontSize: '0.85rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <div style={{ background: 'var(--bg-card-solid)', border: '1px solid var(--glass-border)', borderRadius: '10px', padding: '1rem' }}>
+                    <h4 style={{ margin: '0 0 0.75rem 0', fontSize: '0.85rem', fontWeight: '800', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                       <History size={15} style={{ color: 'var(--primary)' }} />
                       Receipt Generation & Revision History (Rev #{receipt?.revisionCount || 1})
                     </h4>
                     <div style={{ overflowX: 'auto' }}>
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
                         <thead>
-                          <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.1)', color: '#94A3B8' }}>
+                          <tr style={{ borderBottom: '1px solid var(--glass-border)', color: 'var(--text-muted)' }}>
                             <th style={{ textAlign: 'left', padding: '0.45rem' }}>Action</th>
                             <th style={{ textAlign: 'left', padding: '0.45rem' }}>By</th>
                             <th style={{ textAlign: 'left', padding: '0.45rem' }}>Date & Time</th>
@@ -612,16 +654,16 @@ const ReceiptActionModal = ({
                         </thead>
                         <tbody>
                           {[...(receipt?.revisions || [])].reverse().map((rev, i) => (
-                            <tr key={i} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                              <td style={{ padding: '0.45rem', fontWeight: '700', color: rev.action === 'Cancelled' ? '#F87171' : '#93C5FD' }}>{rev.action}</td>
-                              <td style={{ padding: '0.45rem' }}>{rev.byName || 'System'}</td>
-                              <td style={{ padding: '0.45rem', color: '#94A3B8' }}>{rev.timestamp ? new Date(rev.timestamp).toLocaleString('en-GB') : '-'}</td>
-                              <td style={{ padding: '0.45rem', color: '#CBD5E1' }}>{rev.note || '-'}</td>
+                            <tr key={i} style={{ borderBottom: '1px solid var(--glass-border)' }}>
+                              <td style={{ padding: '0.45rem', fontWeight: '700', color: rev.action === 'Cancelled' ? 'var(--danger)' : 'var(--primary)' }}>{rev.action}</td>
+                              <td style={{ padding: '0.45rem', color: 'var(--text-primary)' }}>{rev.byName || 'System'}</td>
+                              <td style={{ padding: '0.45rem', color: 'var(--text-muted)' }}>{rev.timestamp ? new Date(rev.timestamp).toLocaleString('en-GB') : '-'}</td>
+                              <td style={{ padding: '0.45rem', color: 'var(--text-secondary)' }}>{rev.note || '-'}</td>
                             </tr>
                           ))}
                           {(!receipt?.revisions || receipt.revisions.length === 0) && (
                             <tr>
-                              <td colSpan="4" style={{ padding: '1rem', textAlign: 'center', color: '#64748B' }}>No revision history recorded yet.</td>
+                              <td colSpan="4" style={{ padding: '1rem', textAlign: 'center', color: 'var(--text-muted)' }}>No revision history recorded yet.</td>
                             </tr>
                           )}
                         </tbody>

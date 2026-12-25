@@ -7,6 +7,7 @@ const ReceiptSettings = require('../models/ReceiptSettings');
 const ReceiptSequence = require('../models/ReceiptSequence');
 const ReceiptAsset = require('../models/ReceiptAsset');
 const Program = require('../models/Program');
+const Staff = require('../models/Staff');
 const Transaction = require('../models/Transaction');
 const { protect } = require('../middleware/authMiddleware');
 const {
@@ -67,6 +68,92 @@ const cleanupUnreferencedAsset = async (assetId, programId) => {
   } catch (err) {
     console.warn('Asset cleanup skipped:', err.message);
   }
+};
+
+// Helper: sanitize & hydrate a signatory object for both member-linked and manual modes
+// Fixes root cause where populated memberRef objects failed ObjectId.isValid() and got wiped to null!
+const normalizeSignatoryInput = async (sig, defaultDesignation, programId, existingSig = null) => {
+  if (!sig || typeof sig !== 'object') return existingSig || undefined;
+
+  const mode = sig.mode === 'member' ? 'member' : 'manual';
+  const rawRef = sig.memberRef && typeof sig.memberRef === 'object'
+    ? (sig.memberRef._id || sig.memberRef.id || null)
+    : (sig.memberRef || null);
+  const validRef = rawRef && mongoose.Types.ObjectId.isValid(String(rawRef)) ? String(rawRef) : null;
+
+  let name = typeof sig.name === 'string' ? sig.name.trim() : '';
+  let memberId = typeof sig.memberId === 'string' ? sig.memberId.trim() : '';
+  let memberRef = null;
+
+  if (mode === 'member' && validRef) {
+    memberRef = validRef;
+    try {
+      const staffDoc = await Staff.findOne({ _id: validRef, programId })
+        .select('name memberId designation')
+        .lean();
+      if (staffDoc) {
+        name = String(staffDoc.name || name).trim();
+        memberId = String(staffDoc.memberId || memberId).trim();
+      }
+    } catch { /* fallback to submitted name */ }
+  } else if (mode === 'manual') {
+    memberRef = null;
+  }
+
+  // Filter accidental literal 'null' / 'undefined'
+  if (name.toLowerCase() === 'null' || name.toLowerCase() === 'undefined') name = '';
+  if (memberId.toLowerCase() === 'null' || memberId.toLowerCase() === 'undefined') memberId = '';
+
+  const designation = (typeof sig.designation === 'string' && sig.designation.trim())
+    ? sig.designation.trim()
+    : defaultDesignation;
+
+  // Preserve signatureUrl unless explicitly cleared to '' or replaced
+  const signatureUrl = sig.signatureUrl !== undefined
+    ? String(sig.signatureUrl || '')
+    : (existingSig?.signatureUrl || '');
+
+  return {
+    mode,
+    memberRef,
+    name,
+    memberId,
+    designation,
+    signatureUrl,
+    showSignature: sig.showSignature !== false
+  };
+};
+
+// Helper: ensure returned settings always carry resolved name & memberId on president/secretary/treasurer
+const hydrateSettingsSignatories = (settingsDoc) => {
+  if (!settingsDoc) return settingsDoc;
+  const obj = typeof settingsDoc.toObject === 'function' ? settingsDoc.toObject() : { ...settingsDoc };
+  ['president', 'secretary', 'treasurer'].forEach((role) => {
+    const sig = obj[role];
+    if (!sig) return;
+    const memberObj = sig.memberRef && typeof sig.memberRef === 'object' ? sig.memberRef : null;
+    let name = sig.mode === 'member' && memberObj?.name ? memberObj.name : (sig.name || '');
+    let memberId = sig.mode === 'member' && memberObj?.memberId ? memberObj.memberId : (sig.memberId || '');
+    if (String(name).toLowerCase() === 'null' || String(name).toLowerCase() === 'undefined') name = '';
+    if (String(memberId).toLowerCase() === 'null' || String(memberId).toLowerCase() === 'undefined') memberId = '';
+    obj[role] = {
+      ...sig,
+      name: String(name).trim(),
+      memberId: String(memberId).trim(),
+      memberRefId: memberObj?._id ? String(memberObj._id) : (sig.memberRef ? String(sig.memberRef) : null)
+    };
+  });
+  return obj;
+};
+
+// Helper: check if an issued receipt is missing signatory names that ARE configured in live settings
+const hasMissingSignatoriesComparedToSettings = (receipt, settings) => {
+  if (!receipt || !settings) return false;
+  return ['secretary', 'president', 'treasurer'].some((role) => {
+    const snapName = String(receipt.signatoriesSnapshot?.[role]?.name || '').trim();
+    const liveName = String(settings?.[role]?.name || '').trim();
+    return !snapName && !!liveName;
+  });
 };
 
 // Helper: verify user is admin or owner of current program
@@ -235,7 +322,7 @@ router.get('/settings', protect, async (req, res) => {
     const canEdit = await canEditSettings(req);
 
     res.json({
-      settings,
+      settings: hydrateSettingsSignatories(settings),
       programFallback: {
         name: program?.name || '',
         address: program?.address || '',
@@ -298,17 +385,13 @@ router.put('/settings', protect, async (req, res) => {
       }
     }
 
-    // Sanitize signatory memberRef fields (empty string -> null)
-    ['president', 'secretary', 'treasurer'].forEach((role) => {
-      if (body[role]) {
-        if (!body[role].memberRef || !mongoose.Types.ObjectId.isValid(body[role].memberRef)) {
-          body[role].memberRef = null;
-        }
-        if (body[role].mode === 'manual') {
-          body[role].memberRef = null;
-        }
+    // Properly sanitize & resolve signatory memberRef (handles populated objects & string IDs)
+    const existingSettings = await ReceiptSettings.findOne({ programId: req.programId }).lean();
+    for (const [role, defaultLabel] of [['president', 'President'], ['secretary', 'Secretary'], ['treasurer', 'Treasurer']]) {
+      if (body[role] !== undefined) {
+        body[role] = await normalizeSignatoryInput(body[role], defaultLabel, req.programId, existingSettings?.[role]);
       }
-    });
+    }
 
     // Validate prefixes & numeric bounds
     if (body.incomePrefix !== undefined) {
@@ -355,7 +438,7 @@ router.put('/settings', protect, async (req, res) => {
 
     res.json({
       message: 'Receipt & Signatory Settings updated successfully.',
-      settings: updated,
+      settings: hydrateSettingsSignatories(updated),
       sequencePreview: {
         financialYear: fy,
         nextIncomeNumber: `${(updated.incomePrefix || 'INC').toUpperCase()}-${fy}-${String(nextIncomeSeq).padStart(updated.numberPadding || 4, '0')}`,
@@ -392,8 +475,17 @@ router.get('/transaction/:transactionId', protect, async (req, res) => {
 
     const receipt = await ensureReceiptForTransaction(transaction, req.programId, req.user);
     const { settings } = await getOrCreateReceiptSettings(req.programId);
+    const hydratedSettings = hydrateSettingsSignatories(settings);
+    const canRefreshSignatories = await canEditSettings(req);
+    const hasMissingSignatories = hasMissingSignatoriesComparedToSettings(receipt, hydratedSettings);
 
-    res.json({ receipt, transaction, settings });
+    res.json({
+      receipt,
+      transaction,
+      settings: hydratedSettings,
+      hasMissingSignatories,
+      canRefreshSignatories
+    });
   } catch (error) {
     console.error('GET_RECEIPT_BY_TX_ERROR:', error);
     res.status(500).json({ message: error.message || 'Failed to generate receipt' });
@@ -430,6 +522,7 @@ router.get('/bulk', protect, async (req, res) => {
 
     // Preserve requested ordering if desired
     const { settings } = await getOrCreateReceiptSettings(req.programId);
+    const hydratedSettings = hydrateSettingsSignatories(settings);
     const items = [];
 
     for (const tx of transactions) {
@@ -437,7 +530,7 @@ router.get('/bulk', protect, async (req, res) => {
       items.push({ receipt, transaction: tx });
     }
 
-    res.json({ items, settings });
+    res.json({ items, settings: hydratedSettings });
   } catch (error) {
     console.error('BULK_RECEIPTS_ERROR:', error);
     res.status(500).json({ message: error.message || 'Failed to fetch bulk receipts' });

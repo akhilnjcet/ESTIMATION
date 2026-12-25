@@ -408,7 +408,7 @@ const Income = () => {
               </div>
 
               {/* Income From: Party / Member selection logic */}
-              <div className="form-group" style={{ padding: '1.25rem', background: 'rgba(255, 255, 255, 0.03)', borderRadius: '12px', border: '1px solid var(--glass-border)', marginBottom: '1.25rem' }}>
+              <div className="form-group" style={{ padding: '1.25rem', background: 'var(--surface-subtle)', borderRadius: '12px', border: '1px solid var(--glass-border)', marginBottom: '1.25rem' }}>
                 <label className="form-label" style={{ fontWeight: '700', color: 'var(--primary)', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                   <UserCheck size={16} /> Income From (Payer / Source)
                 </label>
@@ -657,7 +657,7 @@ const Income = () => {
                         <span>{displayPartyName}</span>
                       </div>
                     ) : (
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.25rem 0.6rem', borderRadius: '8px', background: 'rgba(241, 245, 249, 0.1)', color: 'var(--text-primary)', fontWeight: '500', fontSize: '0.825rem' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.25rem 0.6rem', borderRadius: '8px', background: 'var(--surface-subtle)', border: '1px solid var(--glass-border)', color: 'var(--text-primary)', fontWeight: '500', fontSize: '0.825rem' }}>
                         <User size={14} style={{ color: 'var(--text-muted)' }} />
                         <span>{displayPartyName}</span>
                       </div>
@@ -727,8 +727,8 @@ const Income = () => {
           }}
         >
           <div className="printable" style={{ width: '100%', maxWidth: '900px', margin: '0 auto', background: '#fff', padding: '1rem', borderRadius: '16px', color: '#0f172a' }}>
-            <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', background: '#0f172a', padding: '1rem 1.5rem', borderRadius: '12px', color: '#fff' }}>
-              <h3 style={{ margin: 0, fontSize: '1rem', color: '#fff' }}>Income Register Statement</h3>
+            <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1.5rem', background: 'var(--modal-header-bg)', border: '1px solid var(--glass-border)', padding: '1rem 1.25rem', borderRadius: '12px', color: 'var(--text-primary)' }}>
+              <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text-primary)' }}>Income Register Statement</h3>
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button className="btn-secondary-glass" onClick={() => setPreviewData(null)}><X size={16} /> Close</button>
                 <button className="btn-gradient" onClick={triggerPrint}><Printer size={16} /> Print PDF</button>

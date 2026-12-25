@@ -423,7 +423,7 @@ const Dashboard = () => {
                     alignItems: 'center',
                     padding: '0.6rem 0.75rem',
                     borderRadius: '10px',
-                    background: 'rgba(255, 255, 255, 0.03)',
+                    background: 'var(--surface-subtle)',
                     border: '1px solid var(--glass-border)',
                     cursor: 'pointer',
                     transition: 'var(--transition-fast)'
