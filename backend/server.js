@@ -62,7 +62,6 @@ app.use('/api/dashboard', require('./routes/dashboardRoutes'));
 app.use('/api/customers', protect, restrictToView, verifyProgramAccess, require('./routes/customerRoutes'));
 app.use('/api/accounts', protect, restrictToView, verifyProgramAccess, require('./routes/accountRoutes'));
 app.use('/api/transactions', protect, restrictToView, verifyProgramAccess, require('./routes/transactionRoutes'));
-app.use('/api/receipts', protect, restrictToView, verifyProgramAccess, require('./routes/receiptRoutes'));
 app.use('/api/products', protect, restrictToView, verifyProgramAccess, require('./routes/productRoutes'));
 app.use('/api/quotations', protect, restrictToView, verifyProgramAccess, require('./routes/quotationRoutes'));
 app.use('/api/invoices', protect, restrictToView, verifyProgramAccess, require('./routes/invoiceRoutes'));
@@ -72,6 +71,37 @@ app.use('/api/notes', protect, restrictToView, verifyProgramAccess, require('./r
 app.use('/api/documents', protect, restrictToView, verifyProgramAccess, require('./routes/documentRoutes'));
 app.use('/api/rentals', protect, restrictToView, verifyProgramAccess, require('./routes/rentalRoutes'));
 app.use('/api/staff', protect, restrictToView, verifyProgramAccess, require('./routes/staffRoutes'));
+
+// Public read-only CORS-enabled endpoint for permanent receipt assets (seal/logo/signature).
+// Accessed directly by <img> tags, html2canvas PDF capture, and isolated print iframes.
+// Asset IDs are unguessable MongoDB ObjectIds; all uploads/replacements/deletes are strictly admin-protected.
+app.get('/api/receipts/asset/:assetId', async (req, res) => {
+  try {
+    const { assetId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(assetId)) {
+      return res.status(400).json({ message: 'Invalid asset ID' });
+    }
+    const ReceiptAsset = require('./models/ReceiptAsset');
+    const asset = await ReceiptAsset.findById(assetId).select('data mimeType size originalName updatedAt');
+    if (!asset || !asset.data) {
+      return res.status(404).json({ message: 'Asset not found' });
+    }
+    res.set({
+      'Content-Type': asset.mimeType || 'image/png',
+      'Content-Length': asset.data.length,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Access-Control-Allow-Origin': '*',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      'ETag': `"${asset._id}"`
+    });
+    return res.send(asset.data);
+  } catch (err) {
+    console.error('GET_RECEIPT_ASSET_ERROR:', err);
+    return res.status(500).json({ message: 'Failed to load asset' });
+  }
+});
+
+app.use('/api/receipts', protect, restrictToView, verifyProgramAccess, require('./routes/receiptRoutes'));
 // Microsoft OAuth Callback - MUST be public (no protect middleware)
 // Microsoft redirects here after login with ?code=... and there is NO JWT token
 app.get('/api/excel/callback', async (req, res) => {

@@ -21,20 +21,41 @@ export const ensureFontsLoaded = async () => {
 };
 
 /**
- * Wait for all <img> elements inside a DOM container to finish loading
+ * Wait for all <img> elements inside a DOM container to finish loading AND decoding
+ * so PDF generation and printing always include the Organisation Seal, logo, and signatures.
  */
 export const waitForImages = async (container) => {
   if (!container) return;
   const imgs = Array.from(container.querySelectorAll('img'));
   await Promise.all(
-    imgs.map((img) => {
-      if (img.complete && img.naturalWidth > 0) return Promise.resolve();
-      return new Promise((resolve) => {
-        img.onload = resolve;
-        img.onerror = resolve;
-        setTimeout(resolve, 2500); // safety timeout so PDF never hangs
-      });
-    })
+    imgs.map((img) => new Promise((resolve) => {
+      const done = () => resolve();
+      const timeout = setTimeout(done, 6000); // safe upper bound so export never hangs forever
+
+      const tryDecode = () => {
+        if (typeof img.decode === 'function') {
+          img.decode()
+            .then(() => { clearTimeout(timeout); resolve(); })
+            .catch(() => { clearTimeout(timeout); resolve(); });
+        } else {
+          clearTimeout(timeout);
+          resolve();
+        }
+      };
+
+      if (img.complete) {
+        if (img.naturalWidth > 0) {
+          tryDecode();
+        } else {
+          clearTimeout(timeout);
+          resolve();
+        }
+        return;
+      }
+
+      img.addEventListener('load', tryDecode, { once: true });
+      img.addEventListener('error', () => { clearTimeout(timeout); resolve(); }, { once: true });
+    }))
   );
 };
 
@@ -212,6 +233,22 @@ export const printReceiptHtml = async (htmlContent, options = {}) => {
   const isTop = spec.topAligned;
   const isActual = options.fitMode === 'actual';
 
+  // Convert any relative /api/... or /uploads/... image URLs to absolute URLs so the isolated print iframe resolves them cleanly
+  let preparedHtml;
+  try {
+    const temp = document.createElement('div');
+    temp.innerHTML = htmlContent;
+    temp.querySelectorAll('img').forEach((img) => {
+      const rawSrc = img.getAttribute('src') || '';
+      if (rawSrc && rawSrc.startsWith('/')) {
+        img.setAttribute('src', new URL(rawSrc, window.location.origin).href);
+      }
+    });
+    preparedHtml = temp.innerHTML;
+  } catch {
+    preparedHtml = htmlContent;
+  }
+
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
@@ -277,7 +314,7 @@ export const printReceiptHtml = async (htmlContent, options = {}) => {
     }
   </style>
 </head>
-<body>${htmlContent}</body>
+<body>${preparedHtml}</body>
 </html>`);
   doc.close();
 

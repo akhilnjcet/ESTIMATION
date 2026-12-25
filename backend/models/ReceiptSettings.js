@@ -128,6 +128,11 @@ const receiptSettingsSchema = new mongoose.Schema({
   enableDigitalSignatures: { type: Boolean, default: false },
   enableSeal: { type: Boolean, default: false },
   sealUrl: { type: String, default: '' },
+  sealAssetId: { type: mongoose.Schema.Types.ObjectId, ref: 'ReceiptAsset', default: null },
+  sealOriginalName: { type: String, default: '' },
+  sealMimeType: { type: String, default: '' },
+  sealSize: { type: Number, default: 0 },
+  sealUpdatedAt: { type: Date, default: null },
   showSignatoryNames: { type: Boolean, default: true },
   showMemberId: { type: Boolean, default: true },
 

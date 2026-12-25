@@ -388,6 +388,36 @@ export const resolveFooterConfig = (type, settings, receipt = null, useLiveSetti
 };
 
 /**
+ * Resolve permanent asset URLs (e.g. /api/receipts/asset/<id>?v=...) safely
+ * across Vite dev proxy, Vercel same-origin, and cross-origin VITE_API_URL deployments.
+ * Rejects temporary blob: URLs so they are never relied on for display or persistence.
+ */
+export const resolveAssetUrl = (url) => {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('blob:')) return '';
+  if (trimmed.startsWith('data:') || /^https?:\/\//i.test(trimmed)) return trimmed;
+
+  const apiBase = import.meta.env.VITE_API_URL || '/api';
+  if (/^https?:\/\//i.test(apiBase)) {
+    const origin = apiBase.replace(/\/api\/?$/, '');
+    return trimmed.startsWith('/') ? `${origin}${trimmed}` : `${origin}/${trimmed}`;
+  }
+  return trimmed;
+};
+
+/**
+ * Format byte size cleanly (e.g. 42.5 KB, 1.2 MB)
+ */
+export const formatFileSize = (bytes) => {
+  const n = Number(bytes) || 0;
+  if (n <= 0) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+};
+
+/**
  * Fire-and-forget audit log for receipt actions (skips for viewers)
  */
 export const logReceiptAction = async (receiptId, action, note = '') => {

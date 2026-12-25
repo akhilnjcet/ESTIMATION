@@ -10,7 +10,8 @@ import {
   getDisplayTransactionId,
   getVisibleFields,
   isCategoryVisible,
-  resolveFooterConfig
+  resolveFooterConfig,
+  resolveAssetUrl
 } from '../utils/receiptHelpers';
 
 const CornerOrnament = ({ position, color = '#7B1E28' }) => {
@@ -65,6 +66,19 @@ const ClassicReceipt = forwardRef(({
   const tx = transaction || {};
   const isExpense = tx.type === 'Expense';
 
+  // Always resolve seal from live settings first (so newly uploaded/enabled seals appear on all receipts)
+  // while preserving historical signatories & snapshot fallback when settings aren't loaded.
+  const effectiveSealUrl = resolveAssetUrl(
+    useLiveSettings
+      ? settings?.sealUrl
+      : (settings?.sealUrl || receipt?.organisationSnapshot?.sealUrl || '')
+  );
+  const effectiveLogoUrl = resolveAssetUrl(
+    useLiveSettings
+      ? (settings?.logo || program?.logo || '')
+      : (receipt?.organisationSnapshot?.logo || settings?.logo || program?.logo || '')
+  );
+
   // Choose data source: live settings (for Settings preview) OR immutable receipt snapshot (for issued receipts)
   const orgSnap = useLiveSettings
     ? {
@@ -73,8 +87,8 @@ const ClassicReceipt = forwardRef(({
         contactNumber: settings?.contactNumber || program?.phone || '',
         email: settings?.email || program?.email || '',
         registrationNumber: settings?.registrationNumber || program?.gstNumber || '',
-        logo: settings?.logo || program?.logo || '',
-        sealUrl: settings?.sealUrl || ''
+        logo: effectiveLogoUrl,
+        sealUrl: effectiveSealUrl
       }
     : {
         name: receipt?.organisationSnapshot?.name || settings?.organisationName || program?.name || '',
@@ -82,8 +96,8 @@ const ClassicReceipt = forwardRef(({
         contactNumber: receipt?.organisationSnapshot?.contactNumber || settings?.contactNumber || program?.phone || '',
         email: receipt?.organisationSnapshot?.email || settings?.email || program?.email || '',
         registrationNumber: receipt?.organisationSnapshot?.registrationNumber || settings?.registrationNumber || program?.gstNumber || '',
-        logo: receipt?.organisationSnapshot?.logo || settings?.logo || program?.logo || '',
-        sealUrl: receipt?.organisationSnapshot?.sealUrl || settings?.sealUrl || ''
+        logo: effectiveLogoUrl,
+        sealUrl: effectiveSealUrl
       };
 
   const resolveSig = (roleKey, fallbackLabel) => {
@@ -119,7 +133,9 @@ const ClassicReceipt = forwardRef(({
       }
     : {
         enableDigitalSignatures: receipt?.displayConfigSnapshot?.enableDigitalSignatures ?? !!settings?.enableDigitalSignatures,
-        enableSeal: receipt?.displayConfigSnapshot?.enableSeal ?? !!settings?.enableSeal,
+        enableSeal: settings?.enableSeal !== undefined
+          ? !!settings.enableSeal
+          : !!receipt?.displayConfigSnapshot?.enableSeal,
         showSignatoryNames: receipt?.displayConfigSnapshot?.showSignatoryNames ?? (settings?.showSignatoryNames !== false),
         showMemberId: receipt?.displayConfigSnapshot?.showMemberId ?? (settings?.showMemberId !== false),
         theme: overrideOptions.theme || receipt?.displayConfigSnapshot?.theme || settings?.theme || 'cream',
@@ -282,10 +298,12 @@ const ClassicReceipt = forwardRef(({
                   <img
                     src={orgSnap.logo}
                     alt="Organisation Logo"
-                    crossOrigin="anonymous"
+                    {...(!orgSnap.logo.startsWith('data:') ? { crossOrigin: 'anonymous' } : {})}
                     style={{
                       maxWidth: '58px',
                       maxHeight: '58px',
+                      width: 'auto',
+                      height: 'auto',
                       objectFit: 'contain',
                       mixBlendMode: 'multiply'
                     }}
@@ -640,14 +658,21 @@ const ClassicReceipt = forwardRef(({
                 )}
               </div>
 
-              {/* Organisation Seal (only if enabled & uploaded) */}
+              {/* Organisation Seal (only if enabled & uploaded; preserves original aspect ratio & transparency) */}
               {displayCfg.enableSeal && orgSnap.sealUrl && (
-                <div style={{ paddingRight: '10px', flexShrink: 0 }}>
+                <div style={{ paddingRight: '10px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <img
                     src={orgSnap.sealUrl}
                     alt="Organisation Seal"
-                    crossOrigin="anonymous"
+                    {...(!orgSnap.sealUrl.startsWith('data:') ? { crossOrigin: 'anonymous' } : {})}
                     className="classic-receipt-seal-img"
+                    style={{
+                      width: 'auto',
+                      height: 'auto',
+                      maxWidth: '88px',
+                      maxHeight: '88px',
+                      objectFit: 'contain'
+                    }}
                   />
                 </div>
               )}
@@ -687,7 +712,7 @@ const ClassicReceipt = forwardRef(({
                         <img
                           src={sig.signatureUrl}
                           alt={`${sig.label} Signature`}
-                          crossOrigin="anonymous"
+                          {...(!sig.signatureUrl.startsWith('data:') ? { crossOrigin: 'anonymous' } : {})}
                           className="classic-receipt-sig-img"
                         />
                       ) : null}

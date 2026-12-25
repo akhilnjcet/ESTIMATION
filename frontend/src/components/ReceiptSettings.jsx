@@ -2,12 +2,12 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Save, ShieldAlert, Upload, Trash2, Search, UserCheck, User,
   Eye, CheckCircle2, AlertCircle, Hash, FileText, Stamp, Sliders, Loader2,
-  RotateCcw, MessageSquareQuote
+  RotateCcw, MessageSquareQuote, RefreshCw
 } from 'lucide-react';
 import api from '../utils/api';
 import { useProgram } from '../context/ProgramContext';
 import ClassicReceipt from './ClassicReceipt';
-import { PAPER_SIZES, DEFAULT_FOOTER_MESSAGES } from '../utils/receiptHelpers';
+import { PAPER_SIZES, DEFAULT_FOOTER_MESSAGES, resolveAssetUrl, formatFileSize } from '../utils/receiptHelpers';
 
 const compressImageToDataUrl = (file, maxW = 360, keepPng = false) => {
   return new Promise((resolve, reject) => {
@@ -278,6 +278,11 @@ const ReceiptSettings = () => {
   const [previewCancelled, setPreviewCancelled] = useState(false);
   const [toast, setToast] = useState(null);
   const [autoSaveState, setAutoSaveState] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
+  const [sealUploading, setSealUploading] = useState(false);
+  const [sealProgress, setSealProgress] = useState(0);
+  const [sealRemoving, setSealRemoving] = useState(false);
+  const [sealError, setSealError] = useState('');
+  const sealInputRef = useRef(null);
   const isHydratedRef = useRef(false);
   const lastSavedQuickRef = useRef('');
 
@@ -314,6 +319,11 @@ const ReceiptSettings = () => {
     enableDigitalSignatures: false,
     enableSeal: false,
     sealUrl: '',
+    sealAssetId: null,
+    sealOriginalName: '',
+    sealMimeType: '',
+    sealSize: 0,
+    sealUpdatedAt: null,
     showSignatoryNames: true,
     showMemberId: true,
     visibleFields: {
@@ -394,6 +404,7 @@ const ReceiptSettings = () => {
         }));
         lastSavedQuickRef.current = JSON.stringify({
           ...hydratedFooterFields,
+          enableSeal: !!s.enableSeal,
           showIncomeCategory: hydratedVisible.showIncomeCategory,
           showExpenseCategory: hydratedVisible.showExpenseCategory
         });
@@ -434,7 +445,109 @@ const ReceiptSettings = () => {
     e.target.value = '';
   };
 
-  // Debounced auto-save for footer messages and optional category visibility toggles
+  // Dedicated permanent Organisation Seal upload / replace handler (stores original bytes in MongoDB)
+  const handleSealUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !canEdit) return;
+
+    setSealError('');
+    const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+    const ext = (file.name || '').toLowerCase().split('.').pop();
+    if (!allowedTypes.includes(String(file.type || '').toLowerCase()) && !['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+      const msg = 'Unsupported format. Please upload a PNG, JPG, JPEG, or WEBP seal image.';
+      setSealError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      const msg = 'Seal image is too large. Maximum allowed size is 3 MB.';
+      setSealError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    const fd = new FormData();
+    fd.append('seal', file);
+    // Automatically enable seal display when uploading a fresh seal if not yet enabled
+    if (!form.sealUrl && !form.enableSeal) {
+      fd.append('autoEnable', 'true');
+    }
+
+    setSealUploading(true);
+    setSealProgress(0);
+    try {
+      const { data } = await api.post('/receipts/seal', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        onUploadProgress: (progressEvent) => {
+          if (progressEvent.total) {
+            const pct = Math.min(99, Math.round((progressEvent.loaded * 100) / progressEvent.total));
+            setSealProgress(pct);
+          }
+        }
+      });
+
+      setSealProgress(100);
+      const updatedSettings = data.settings || {};
+      setForm((prev) => ({
+        ...prev,
+        sealUrl: updatedSettings.sealUrl || data.seal?.url || prev.sealUrl,
+        sealAssetId: updatedSettings.sealAssetId || data.seal?.assetId || null,
+        sealOriginalName: updatedSettings.sealOriginalName || data.seal?.originalName || file.name,
+        sealMimeType: updatedSettings.sealMimeType || data.seal?.mimeType || file.type,
+        sealSize: updatedSettings.sealSize || data.seal?.size || file.size,
+        sealUpdatedAt: updatedSettings.sealUpdatedAt || data.seal?.updatedAt || new Date().toISOString(),
+        enableSeal: updatedSettings.enableSeal !== undefined ? updatedSettings.enableSeal : prev.enableSeal
+      }));
+      // Sync quick-save tracker so auto-enable does not trigger an extra redundant PUT
+      if (updatedSettings.enableSeal !== undefined) {
+        try {
+          const parsed = JSON.parse(lastSavedQuickRef.current || '{}');
+          parsed.enableSeal = !!updatedSettings.enableSeal;
+          lastSavedQuickRef.current = JSON.stringify(parsed);
+        } catch { /* ignore */ }
+      }
+      showToast('Organisation seal uploaded and saved permanently!');
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to upload organisation seal.';
+      setSealError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setTimeout(() => {
+        setSealUploading(false);
+        setSealProgress(0);
+      }, 300);
+    }
+  };
+
+  // Dedicated Organisation Seal permanent removal handler
+  const handleRemoveSeal = async () => {
+    if (!canEdit || !form.sealUrl) return;
+    if (!window.confirm('Remove the saved Organisation Seal permanently from receipt settings?')) return;
+    setSealRemoving(true);
+    setSealError('');
+    try {
+      await api.delete('/receipts/seal');
+      setForm((prev) => ({
+        ...prev,
+        sealUrl: '',
+        sealAssetId: null,
+        sealOriginalName: '',
+        sealMimeType: '',
+        sealSize: 0,
+        sealUpdatedAt: null
+      }));
+      showToast('Organisation seal removed successfully.');
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to remove organisation seal.';
+      setSealError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSealRemoving(false);
+    }
+  };
+
+  // Debounced auto-save for footer messages, independent seal visibility toggle, and category visibility toggles
   useEffect(() => {
     if (!isHydratedRef.current || !canEdit || !selectedProgram) return;
     const quickPayload = {
@@ -444,6 +557,7 @@ const ReceiptSettings = () => {
       expenseFooterMessage: form.expenseFooterMessage ?? '',
       useAcknowledgedExpenseFooter: !!form.useAcknowledgedExpenseFooter,
       expenseAcknowledgedFooterMessage: form.expenseAcknowledgedFooterMessage ?? '',
+      enableSeal: !!form.enableSeal,
       showIncomeCategory: form.visibleFields?.showIncomeCategory !== false,
       showExpenseCategory: form.visibleFields?.showExpenseCategory !== false
     };
@@ -460,6 +574,7 @@ const ReceiptSettings = () => {
           expenseFooterMessage: quickPayload.expenseFooterMessage,
           useAcknowledgedExpenseFooter: quickPayload.useAcknowledgedExpenseFooter,
           expenseAcknowledgedFooterMessage: quickPayload.expenseAcknowledgedFooterMessage,
+          enableSeal: quickPayload.enableSeal,
           'visibleFields.showIncomeCategory': quickPayload.showIncomeCategory,
           'visibleFields.showExpenseCategory': quickPayload.showExpenseCategory
         });
@@ -481,6 +596,7 @@ const ReceiptSettings = () => {
     form.expenseFooterMessage,
     form.useAcknowledgedExpenseFooter,
     form.expenseAcknowledgedFooterMessage,
+    form.enableSeal,
     form.visibleFields?.showIncomeCategory,
     form.visibleFields?.showExpenseCategory
   ]);
@@ -490,7 +606,30 @@ const ReceiptSettings = () => {
     if (!canEdit) return;
     setSaving(true);
     try {
-      const { data } = await api.put('/receipts/settings', form);
+      // Never send temporary blob URLs or overwrite permanent seal metadata during general settings save
+      const payload = { ...form };
+      delete payload.sealAssetId;
+      delete payload.sealOriginalName;
+      delete payload.sealMimeType;
+      delete payload.sealSize;
+      delete payload.sealUpdatedAt;
+      if (!payload.sealUrl || String(payload.sealUrl).startsWith('blob:')) {
+        delete payload.sealUrl;
+      }
+
+      const { data } = await api.put('/receipts/settings', payload);
+      // Preserve returned permanent seal fields from database
+      if (data.settings) {
+        setForm((prev) => ({
+          ...prev,
+          sealUrl: data.settings.sealUrl || '',
+          sealAssetId: data.settings.sealAssetId || null,
+          sealOriginalName: data.settings.sealOriginalName || '',
+          sealMimeType: data.settings.sealMimeType || '',
+          sealSize: data.settings.sealSize || 0,
+          sealUpdatedAt: data.settings.sealUpdatedAt || null
+        }));
+      }
       lastSavedQuickRef.current = JSON.stringify({
         enableIncomeFooter: form.enableIncomeFooter !== false,
         incomeFooterMessage: form.incomeFooterMessage ?? '',
@@ -498,6 +637,7 @@ const ReceiptSettings = () => {
         expenseFooterMessage: form.expenseFooterMessage ?? '',
         useAcknowledgedExpenseFooter: !!form.useAcknowledgedExpenseFooter,
         expenseAcknowledgedFooterMessage: form.expenseAcknowledgedFooterMessage ?? '',
+        enableSeal: !!form.enableSeal,
         showIncomeCategory: form.visibleFields?.showIncomeCategory !== false,
         showExpenseCategory: form.visibleFields?.showExpenseCategory !== false
       });
@@ -777,24 +917,138 @@ const ReceiptSettings = () => {
             </label>
           </div>
 
-          <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '0.9rem' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', fontWeight: '700', cursor: 'pointer', marginBottom: '0.6rem' }}>
-              <input type="checkbox" checked={!!form.enableSeal} disabled={disabled} onChange={(e) => setForm({ ...form, enableSeal: e.target.checked })} />
-              <Stamp size={15} style={{ color: 'var(--warning)' }} /> Enable Organisation Seal
-            </label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={disabled} onChange={(e) => handleImageUpload(e, 'sealUrl')} style={{ fontSize: '0.75rem' }} />
-              {form.sealUrl && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: '#FDF9EE', padding: '4px 8px', borderRadius: '6px' }}>
-                  <img src={form.sealUrl} alt="Seal" style={{ height: '42px', width: '42px', objectFit: 'contain' }} />
-                  {!disabled && (
-                    <button type="button" onClick={() => setForm({ ...form, sealUrl: '' })} style={{ background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer' }}>
-                      <Trash2 size={14} />
-                    </button>
+          <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.86rem', fontWeight: '800', cursor: disabled ? 'not-allowed' : 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={!!form.enableSeal}
+                  disabled={disabled}
+                  onChange={(e) => setForm({ ...form, enableSeal: e.target.checked })}
+                />
+                <Stamp size={15} style={{ color: 'var(--warning)' }} /> Enable Organisation Seal
+              </label>
+              <span style={{ fontSize: '0.68rem', color: form.sealUrl ? 'var(--success)' : 'var(--text-muted)', fontWeight: '700' }}>
+                {form.sealUrl ? 'Stored permanently' : 'No seal uploaded'}
+              </span>
+            </div>
+
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+              Disabling hides the seal on receipts without deleting your uploaded image. Supports PNG (transparent), JPG, JPEG &amp; WEBP up to 3 MB.
+            </div>
+
+            {/* Hidden file input triggered by Upload / Replace buttons */}
+            <input
+              ref={sealInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/jpg,image/webp"
+              disabled={disabled || sealUploading || sealRemoving}
+              onChange={handleSealUpload}
+              style={{ display: 'none' }}
+            />
+
+            {/* Saved Seal Preview Box (checkerboard shows PNG transparency clearly) */}
+            {form.sealUrl && resolveAssetUrl(form.sealUrl) && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap', padding: '0.65rem', borderRadius: '10px', border: '1px solid var(--glass-border)', background: 'rgba(0,0,0,0.18)' }}>
+                <div
+                  style={{
+                    width: '84px',
+                    height: '84px',
+                    borderRadius: '8px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '6px',
+                    flexShrink: 0,
+                    backgroundColor: '#FFFFFF',
+                    backgroundImage: 'linear-gradient(45deg, #e5e7eb 25%, transparent 25%), linear-gradient(-45deg, #e5e7eb 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e5e7eb 75%), linear-gradient(-45deg, transparent 75%, #e5e7eb 75%)',
+                    backgroundSize: '12px 12px',
+                    backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0px',
+                    opacity: form.enableSeal ? 1 : 0.45
+                  }}
+                >
+                  <img
+                    src={resolveAssetUrl(form.sealUrl)}
+                    alt="Saved Organisation Seal"
+                    {...(!form.sealUrl.startsWith('data:') ? { crossOrigin: 'anonymous' } : {})}
+                    style={{ maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto', objectFit: 'contain' }}
+                  />
+                </div>
+                <div style={{ flex: 1, minWidth: '140px', fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                  <div style={{ fontWeight: '700', color: 'var(--text-primary)', wordBreak: 'break-word' }}>
+                    {form.sealOriginalName || 'Organisation Seal'}
+                  </div>
+                  {(form.sealMimeType || form.sealSize > 0) && (
+                    <div style={{ color: 'var(--text-muted)' }}>
+                      {form.sealMimeType ? form.sealMimeType.replace('image/', '').toUpperCase() : ''}
+                      {form.sealMimeType && form.sealSize > 0 ? ' • ' : ''}
+                      {formatFileSize(form.sealSize)}
+                    </div>
+                  )}
+                  {form.sealUpdatedAt && (
+                    <div style={{ color: 'var(--text-muted)', fontSize: '0.68rem' }}>
+                      Saved: {new Date(form.sealUpdatedAt).toLocaleString('en-GB')}
+                    </div>
+                  )}
+                  {!form.enableSeal && (
+                    <div style={{ color: 'var(--warning)', fontWeight: '700', fontSize: '0.7rem' }}>
+                      Hidden on receipts (toggle above to show)
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
+
+            {/* Upload Progress Bar */}
+            {sealUploading && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', fontWeight: '700', color: 'var(--primary)' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> Uploading &amp; saving permanently...
+                  </span>
+                  <span>{sealProgress}%</span>
+                </div>
+                <div style={{ height: '6px', borderRadius: '99px', background: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: `${sealProgress}%`, background: 'linear-gradient(90deg, var(--primary), var(--secondary))', transition: 'width 0.15s ease' }} />
+                </div>
+              </div>
+            )}
+
+            {/* Upload Error Message */}
+            {sealError && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem', fontWeight: '600', color: '#F87171', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.25)', padding: '0.45rem 0.65rem', borderRadius: '8px' }}>
+                <AlertCircle size={14} style={{ flexShrink: 0 }} />
+                <span>{sealError}</span>
+              </div>
+            )}
+
+            {/* Action Buttons: Upload / Replace / Remove (Admin Only) */}
+            {!disabled && (
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={form.sealUrl ? 'btn-secondary-glass' : 'btn-gradient'}
+                  disabled={sealUploading || sealRemoving}
+                  onClick={() => sealInputRef.current?.click()}
+                  style={{ padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}
+                >
+                  {form.sealUrl ? <RefreshCw size={14} /> : <Upload size={14} />}
+                  {form.sealUrl ? 'Replace Seal' : 'Upload Seal'}
+                </button>
+                {form.sealUrl && (
+                  <button
+                    type="button"
+                    className="btn-secondary-glass"
+                    disabled={sealUploading || sealRemoving}
+                    onClick={handleRemoveSeal}
+                    style={{ padding: '0.45rem 0.85rem', fontSize: '0.78rem', color: '#F87171', borderColor: 'rgba(239,68,68,0.35)' }}
+                  >
+                    {sealRemoving ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Trash2 size={14} />}
+                    {sealRemoving ? 'Removing...' : 'Remove Seal'}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

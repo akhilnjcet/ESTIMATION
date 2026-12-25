@@ -1,9 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
+const multer = require('multer');
 const Receipt = require('../models/Receipt');
 const ReceiptSettings = require('../models/ReceiptSettings');
 const ReceiptSequence = require('../models/ReceiptSequence');
+const ReceiptAsset = require('../models/ReceiptAsset');
 const Program = require('../models/Program');
 const Transaction = require('../models/Transaction');
 const { protect } = require('../middleware/authMiddleware');
@@ -17,6 +19,56 @@ const {
   resolveFinancialYear
 } = require('../utils/receiptService');
 
+// Multer memory storage for exact original bytes (preserves PNG transparency, aspect ratio, & print quality)
+const ALLOWED_SEAL_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+const MAX_SEAL_BYTES = 3 * 1024 * 1024; // 3MB
+
+const sealUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_SEAL_BYTES },
+  fileFilter: (req, file, cb) => {
+    const mime = String(file.mimetype || '').toLowerCase();
+    const ext = String(file.originalname || '').toLowerCase().split('.').pop();
+    const validExt = ['png', 'jpg', 'jpeg', 'webp'].includes(ext);
+    if (!ALLOWED_SEAL_MIMES.has(mime) && !validExt) {
+      return cb(new Error('Unsupported file format. Please upload PNG, JPG, JPEG, or WEBP image.'));
+    }
+    cb(null, true);
+  }
+});
+
+// Verify actual file signature (magic bytes) so renamed/corrupt files are rejected cleanly
+const detectImageMime = (buf) => {
+  if (!buf || buf.length < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return 'image/png';
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return 'image/jpeg';
+  // WEBP: RIFF....WEBP
+  if (
+    buf.slice(0, 4).toString('ascii') === 'RIFF' &&
+    buf.slice(8, 12).toString('ascii') === 'WEBP'
+  ) return 'image/webp';
+  return null;
+};
+
+// Safely remove an old ReceiptAsset only if no issued receipt snapshot references it
+const cleanupUnreferencedAsset = async (assetId, programId) => {
+  if (!assetId || !mongoose.Types.ObjectId.isValid(assetId)) return;
+  try {
+    const refUrlPattern = `/api/receipts/asset/${assetId}`;
+    const inUse = await Receipt.exists({
+      programId,
+      'organisationSnapshot.sealUrl': { $regex: refUrlPattern }
+    });
+    if (!inUse) {
+      await ReceiptAsset.deleteOne({ _id: assetId, programId });
+    }
+  } catch (err) {
+    console.warn('Asset cleanup skipped:', err.message);
+  }
+};
+
 // Helper: verify user is admin or owner of current program
 const canEditSettings = async (req) => {
   if (!req.user) return false;
@@ -25,6 +77,144 @@ const canEditSettings = async (req) => {
   const program = await Program.findById(req.programId).select('owner').lean();
   return !!(program && program.owner && program.owner.toString() === req.user._id.toString());
 };
+
+// @route   POST /api/receipts/seal
+// @desc    Upload or replace Organisation Seal permanently in MongoDB (Admin / Owner ONLY)
+router.post('/seal', protect, async (req, res) => {
+  const authorized = await canEditSettings(req);
+  if (!authorized) {
+    return res.status(403).json({ message: 'Only authorised administrators can upload or replace the organisation seal.' });
+  }
+  if (!req.programId) return res.status(400).json({ message: 'No program selected' });
+
+  sealUpload.single('seal')(req, res, async (uploadErr) => {
+    try {
+      if (uploadErr) {
+        if (uploadErr.code === 'LIMIT_FILE_SIZE') {
+          return res.status(400).json({ message: 'Seal image is too large. Maximum allowed size is 3 MB.' });
+        }
+        return res.status(400).json({ message: uploadErr.message || 'Invalid seal file upload.' });
+      }
+      if (!req.file || !req.file.buffer) {
+        return res.status(400).json({ message: 'No seal image file received.' });
+      }
+
+      const detectedMime = detectImageMime(req.file.buffer);
+      if (!detectedMime) {
+        return res.status(400).json({ message: 'Invalid or corrupted image file. Please upload a valid PNG, JPG, JPEG, or WEBP seal.' });
+      }
+
+      // Ensure settings doc exists before attaching seal
+      await getOrCreateReceiptSettings(req.programId);
+      const prevSettings = await ReceiptSettings.findOne({ programId: req.programId }).select('sealAssetId enableSeal').lean();
+      const oldAssetId = prevSettings?.sealAssetId || null;
+
+      // Store exact original binary buffer permanently in MongoDB
+      const asset = await ReceiptAsset.create({
+        programId: req.programId,
+        kind: 'seal',
+        originalName: req.file.originalname || 'organisation-seal',
+        mimeType: detectedMime,
+        size: req.file.buffer.length,
+        data: req.file.buffer,
+        uploadedBy: req.user._id
+      });
+
+      const versionStamp = Date.now();
+      const permanentUrl = `/api/receipts/asset/${asset._id}?v=${versionStamp}`;
+
+      // Keep enableSeal enabled if user requested or leave as-is (preserve independent toggle)
+      const updateDoc = {
+        sealUrl: permanentUrl,
+        sealAssetId: asset._id,
+        sealOriginalName: req.file.originalname || 'organisation-seal',
+        sealMimeType: detectedMime,
+        sealSize: req.file.buffer.length,
+        sealUpdatedAt: new Date(versionStamp),
+        updatedBy: req.user._id
+      };
+      if (req.body?.autoEnable === 'true') {
+        updateDoc.enableSeal = true;
+      }
+
+      const updated = await ReceiptSettings.findOneAndUpdate(
+        { programId: req.programId },
+        { $set: updateDoc },
+        { new: true, upsert: true }
+      )
+        .populate('president.memberRef', 'name memberId designation contactNumber')
+        .populate('secretary.memberRef', 'name memberId designation contactNumber')
+        .populate('treasurer.memberRef', 'name memberId designation contactNumber');
+
+      // Clean up old replaced seal asset if not referenced by issued receipts
+      if (oldAssetId && oldAssetId.toString() !== asset._id.toString()) {
+        cleanupUnreferencedAsset(oldAssetId, req.programId);
+      }
+
+      res.status(201).json({
+        message: 'Organisation seal uploaded and saved permanently.',
+        seal: {
+          url: permanentUrl,
+          assetId: asset._id,
+          originalName: updateDoc.sealOriginalName,
+          mimeType: detectedMime,
+          size: updateDoc.sealSize,
+          updatedAt: updateDoc.sealUpdatedAt
+        },
+        settings: updated
+      });
+    } catch (error) {
+      console.error('UPLOAD_SEAL_ERROR:', error);
+      res.status(500).json({ message: error.message || 'Server error while saving organisation seal.' });
+    }
+  });
+});
+
+// @route   DELETE /api/receipts/seal
+// @desc    Remove Organisation Seal permanently (Admin / Owner ONLY)
+router.delete('/seal', protect, async (req, res) => {
+  try {
+    if (!req.programId) return res.status(400).json({ message: 'No program selected' });
+    const authorized = await canEditSettings(req);
+    if (!authorized) {
+      return res.status(403).json({ message: 'Only authorised administrators can remove the organisation seal.' });
+    }
+
+    const prevSettings = await ReceiptSettings.findOne({ programId: req.programId }).select('sealAssetId').lean();
+    const oldAssetId = prevSettings?.sealAssetId || null;
+
+    const updated = await ReceiptSettings.findOneAndUpdate(
+      { programId: req.programId },
+      {
+        $set: {
+          sealUrl: '',
+          sealAssetId: null,
+          sealOriginalName: '',
+          sealMimeType: '',
+          sealSize: 0,
+          sealUpdatedAt: null,
+          updatedBy: req.user._id
+        }
+      },
+      { new: true }
+    )
+      .populate('president.memberRef', 'name memberId designation contactNumber')
+      .populate('secretary.memberRef', 'name memberId designation contactNumber')
+      .populate('treasurer.memberRef', 'name memberId designation contactNumber');
+
+    if (oldAssetId) {
+      cleanupUnreferencedAsset(oldAssetId, req.programId);
+    }
+
+    res.json({
+      message: 'Organisation seal removed successfully.',
+      settings: updated
+    });
+  } catch (error) {
+    console.error('DELETE_SEAL_ERROR:', error);
+    res.status(500).json({ message: error.message || 'Failed to remove organisation seal.' });
+  }
+});
 
 // @route   GET /api/receipts/settings
 // @desc    Get Receipt & Signatory Settings for current program (plus next number preview)
@@ -85,6 +275,28 @@ router.put('/settings', protect, async (req, res) => {
     delete body.programId;
     delete body.createdAt;
     delete body.updatedAt;
+
+    // Protect permanently stored seal metadata from being overwritten/cleared by unrelated settings saves.
+    // Seal uploads/replacements use POST /api/receipts/seal; removal uses DELETE /api/receipts/seal.
+    delete body.sealAssetId;
+    delete body.sealOriginalName;
+    delete body.sealMimeType;
+    delete body.sealSize;
+    delete body.sealUpdatedAt;
+    if (
+      body.sealUrl === undefined ||
+      body.sealUrl === null ||
+      body.sealUrl === '' ||
+      String(body.sealUrl).startsWith('blob:')
+    ) {
+      delete body.sealUrl;
+    } else {
+      // Only allow permanent /api/receipts/asset/ URLs or existing data: URLs to remain untouched
+      const existingSet = await ReceiptSettings.findOne({ programId: req.programId }).select('sealUrl').lean();
+      if (existingSet?.sealUrl && existingSet.sealUrl.startsWith('/api/receipts/asset/') && body.sealUrl !== existingSet.sealUrl) {
+        delete body.sealUrl;
+      }
+    }
 
     // Sanitize signatory memberRef fields (empty string -> null)
     ['president', 'secretary', 'treasurer'].forEach((role) => {
